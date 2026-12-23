@@ -89,7 +89,8 @@ function Game({ session, papers: firstPapers, fresh, speed, onSpeed, onLeave }: 
   const names = useMemo(() => session.state.players.map((p) => p.name), [session]);
   const table = useMemo(() => tableAfter(play.events, names.length), [play.events, names]);
   const { decision } = play;
-  const targets = decision?.kind === 'night' ? decision.targets : decision?.kind === 'nominate' ? decision.candidates : null;
+  // An Arsonist lights the match with a button, not by choosing their own house.
+  const targets = decision?.kind === 'night' ? decision.targets.filter((id) => id !== ME || decision.ability !== 'douse') : decision?.kind === 'nominate' ? decision.candidates : null;
 
   // The will follows the paperwork and any new results.
   const updatePapers = (next: Papers) => {

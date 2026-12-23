@@ -74,6 +74,7 @@ function suggestions(view: PlayerView): Suggestion[] {
       const to = `${name} asked: ${QUESTION[s.question]}`;
       if (s.question === 'role') {
         if (isTown) add(myRole, to);
+        else if (!claimed && view.spares.length > 0) add({ type: 'claim', role: view.spares[0]! }, `${to} This lie is safe.`);
         add({ type: 'dodge' }, to);
       } else if (s.question === 'lastNight') add(news.at(-1) ?? { type: 'dodge' }, to);
       else if (s.question === 'whyMe') add({ type: 'accuse', target: player, reason: 'hunch' }, to);
@@ -189,7 +190,7 @@ export function Builder({ state, view, names, selected, forWill = false, onAdd, 
   };
   const [picked, setPicked] = useState<PlayerId | null>(null);
   const [partner, setPartner] = useState<PlayerId | null>(null);
-  const [role, setRole] = useState<Role>(isTown ? view.myRole : view.roleList[0]!);
+  const [role, setRole] = useState<Role>(isTown ? view.myRole : (view.spares[0] ?? view.roleList[0]!));
   const [reason, setReason] = useState<Reason>('hunch');
   const [question, setQuestion] = useState<Question>('role');
   const [mood, setMood] = useState<Mood>('tease');

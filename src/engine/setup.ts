@@ -19,9 +19,9 @@ const SPLIT: Record<number, Record<Side, number>> = {
   10: { town: 6, mafia: 3, neutral: 1 },
   11: { town: 7, mafia: 3, neutral: 1 },
   12: { town: 7, mafia: 3, neutral: 2 },
-  13: { town: 8, mafia: 3, neutral: 2 },
+  13: { town: 8, mafia: 4, neutral: 1 },
   14: { town: 8, mafia: 4, neutral: 2 },
-  15: { town: 9, mafia: 4, neutral: 2 },
+  15: { town: 8, mafia: 5, neutral: 2 },
 };
 
 const FINDERS: readonly TownRole[] = ['Sheriff', 'Investigator', 'Lookout', 'Tracker', 'Detective', 'Gunsmith', 'Psychic', 'Spy'];
