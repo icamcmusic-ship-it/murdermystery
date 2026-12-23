@@ -107,11 +107,19 @@ function chooseTarget(s: Situation, targets: PlayerId[], source: Rng): Choice<Pl
     }
     case 'Doctor':
     case 'Lookout': {
-      const pick = weighted(targets, (id) => mafiaInterest(s, id) ** 2, source);
+      // Before the killing starts, protecting myself would waste my only chance to.
+      const quiet = view.day < view.firstKillNight;
+      const options = quiet ? targets.filter((id) => id !== view.me) : targets;
+      const pick = weighted(options, (id) => mafiaInterest(s, id) ** 2, source);
+      if (quiet) return { pick, why: `Nobody can be attacked tonight, so visiting ${names[pick]} is just practice` };
       const verb = view.myRole === 'Doctor' ? 'protect' : 'watch';
-      return { pick, why: `The Mafia may well go for ${names[pick]}, so I ${verb} them` };
+      return { pick, why: `The Mafia may well go for ${pick === view.me ? 'me, so I protect myself' : `${names[pick]}, so I ${verb} them`}` };
     }
     case 'Escort': {
+      if (view.day < view.firstKillNight) {
+        // No kill to stop, and a block could only get in the way of a town member.
+        return { pick: null, why: 'Nobody can be attacked tonight, so I stay out of the way' };
+      }
       const killer = (id: PlayerId) => killerChance(s, id);
       const pick = best(targets, killer, source);
       return { pick, why: `${names[pick]} is the likeliest killer (${percent(killer(pick))}), so I block them` };
@@ -136,7 +144,7 @@ function mafiaInterest(s: Situation, id: PlayerId): number {
 }
 
 function killerChance({ beliefs, file, view }: Situation, id: PlayerId): number {
-  const killer = killerRoleOn(file, view.day, view.roleList);
+  const killer = killerRoleOn(file, view.day, view);
   return killer ? beliefs.role(id, killer) : 0;
 }
 
@@ -246,7 +254,7 @@ function implicates(s: Situation, r: Report): PlayerId[] {
   if (f.by === 'Sheriff' && f.suspicious) named = [r.target];
   if (f.by === 'Investigator') named = [r.target];
   if (f.by === 'Lookout' && nightDeath(s.file, r.target, r.night).includes('mafia')) named = f.visitors;
-  if (f.by === 'Escort' && !mafiaKilledOn(s.file, r.night)) named = [r.target];
+  if (f.by === 'Escort' && r.night >= s.view.firstKillNight && !mafiaKilledOn(s.file, r.night)) named = [r.target];
   return named.filter((id) => s.view.players[id]!.alive && s.beliefs.mafia[id]! > 0.5);
 }
 

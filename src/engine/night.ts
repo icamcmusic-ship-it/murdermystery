@@ -16,9 +16,10 @@ export function abilityTonight(state: GameState, player: Player): Ability | null
   if (player.role === 'Vigilante') return player.bullets > 0 && state.day > 1 ? 'shoot' : null;
   if (player.role === 'Framer') {
     const killerAlive = state.players.some((p) => p.alive && (p.role === 'Godfather' || p.role === 'Mafioso'));
-    return killerAlive ? 'frame' : 'kill';
+    if (killerAlive) return 'frame';
   }
-  return ROLES[player.role].ability;
+  const ability = ROLES[player.role].side === 'mafia' ? 'kill' : ROLES[player.role].ability;
+  return ability === 'kill' && state.day < state.config.firstKillNight ? null : ability;
 }
 
 export function legalTargets(state: GameState, player: Player, ability: Ability): PlayerId[] {

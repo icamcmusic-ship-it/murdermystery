@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG: Readonly<GameConfig> = {
   nominationPasses: 2,
   trialsPerDay: 2,
   vigilanteBullets: 2,
+  firstKillNight: 1,
   doctorSelfHeals: 1,
   maxDays: 15,
 };
@@ -170,6 +171,7 @@ function startNight(state: GameState): void {
   state.day++;
   state.phase = { kind: 'night', actions: {} };
   emit(state, 'all', { type: 'nightStart', night: state.day });
+  if (pending(state).length === 0) endNight(state, {});
 }
 
 function endNight(state: GameState, actions: Record<PlayerId, PlayerId | null>): void {

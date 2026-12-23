@@ -13,6 +13,7 @@ export interface PlayerView {
   /** `role` is null until it is known to this player. */
   players: { id: PlayerId; name: string; alive: boolean; role: Role | null }[];
   roleList: Role[];
+  firstKillNight: number;
   day: number;
   phase: Phase['kind'];
   /** Discussion rounds still to come today, or null outside discussion. 0 means this is the last one. */
@@ -41,6 +42,7 @@ export function viewFor(state: GameState, id: PlayerId): PlayerView {
       role: !p.alive || p.id === id || (isMafia(me) && isMafia(p)) ? p.role : null,
     })),
     roleList: [...state.config.roles],
+    firstKillNight: state.config.firstKillNight,
     day: state.day,
     phase: phase.kind,
     roundsLeft: phase.kind === 'discussion' ? state.config.discussionRounds - phase.round : null,

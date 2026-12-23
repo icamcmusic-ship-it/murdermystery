@@ -3,13 +3,29 @@
 A single-player social deduction game in the style of Town of Salem. You play
 against rule-based bots: no language model and no server.
 
-**Status: milestone 2 of 6.** The rules engine is complete and town bots reason
-about who is lying. Evil bots still act at random. For now you watch all-bot
-games in the terminal.
+**Status:** you can play full games in the browser. Town bots reason about who
+is lying. Evil bots still act at random, so the town side is easy for now.
 
-## Try it
+## Play it
 
-Needs Node 22.18 or newer. There is nothing to install or build to run it.
+Needs Node 22.18 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Games save themselves in the browser, so you can leave and come back.
+
+## Put it on GitHub Pages
+
+1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+2. Push to `main`. The workflow in `.github/workflows/pages.yml` tests, builds
+   and publishes the site.
+
+## Watch the bots in a terminal
+
+This needs no install.
 
 ```bash
 npm run watch
@@ -52,6 +68,7 @@ roles in play is public. When a player dies, their role and will are revealed.
 - **Draw:** nobody has won by the end of day 15, or no Mafia or Town is left.
 
 **Night**
+- The browser version skips the Mafia's kill on night 1, unless you turn that off.
 - Actions resolve in this order: block, frame, protect, kill, investigate, watch.
 - The Godfather's target beats the Mafioso's. Blocking the Mafioso stops the
   kill; blocking the Godfather only stops the order.
@@ -78,6 +95,8 @@ roles in play is public. When a player dies, their role and will are revealed.
   - `mind/evidence.ts` turns claims, reports, votes and deaths into weights;
     `mind/beliefs.ts` combines them into exact chances for every player's role;
     `mind/odds.ts` estimates whether an execution helps the town.
+- `src/ui/`: the browser version. `session.ts` runs a game with a person in it;
+  `usePlayback.ts` reveals events at a readable pace; the rest is React.
 - `src/text/`: turns events and statements into English.
 - `src/cli/`: the terminal commands.
 
@@ -86,6 +105,6 @@ roles in play is public. When a player dies, their role and will are revealed.
 1. ~~Rules engine and an all-bot text game~~
 2. ~~Smart town bots: beliefs, claims, accusations and voting~~
 3. Smart evil bots: fake claims, bluffing and Jester play
-4. Playable browser interface
+4. ~~Playable browser interface~~
 5. Balance, personalities and difficulty
-6. Replay, polish and extra roles
+6. Polish and extra roles

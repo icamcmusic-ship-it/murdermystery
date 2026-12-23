@@ -88,7 +88,7 @@ function weighReport(weights: Weights, view: PlayerView, file: CaseFile, reporte
 /** The chance of a finding, if it is genuine, given the target's role. */
 function chanceIfTrue(view: PlayerView, file: CaseFile, r: Report, target: Role): number {
   const f = r.finding;
-  const killer = killerRoleOn(file, r.night, view.roleList);
+  const killer = killerRoleOn(file, r.night, view);
   const framed = isMafia(target) ? 0 : frameChance(file, r.night, view);
   const died = nightDeath(file, r.target, r.night);
   switch (f.by) {
@@ -104,7 +104,7 @@ function chanceIfTrue(view: PlayerView, file: CaseFile, r: Report, target: Role)
       // A protected player cannot die, and the only night 1 attackers are the Mafia.
       if (died.length > 0) return 0;
       if (!f.saved) return 0.9;
-      if (r.night === 1 && (isMafia(target) || mafiaKilledOn(file, 1))) return 0;
+      if (r.night === 1 && (killer === null || isMafia(target) || mafiaKilledOn(file, 1))) return 0;
       return isMafia(target) || mafiaKilledOn(file, r.night) ? 0.02 : 0.15;
     case 'Escort':
       // Blocking the killer stops the kill, so a quiet night points at the target.
@@ -138,7 +138,7 @@ function chanceIfInvented(r: Report, liar: Role, target: Role): number {
 /** How well a role explains being seen at the target's house, against a typical town role (1). */
 function visitWeight(view: PlayerView, file: CaseFile, r: Report, visitor: Role, visitorCount: number): number {
   const died = nightDeath(file, r.target, r.night);
-  const killer = killerRoleOn(file, r.night, view.roleList);
+  const killer = killerRoleOn(file, r.night, view);
   // If nobody died, a Doctor stopped the attack: another visitor, or the target protecting themselves.
   const failedAttack = died.length > 0 ? 0 : visitorCount > 1 ? 0.5 : 0.1;
   if (visitor === killer) return died.includes('mafia') ? 8 : failedAttack;
@@ -162,7 +162,7 @@ function visitWeight(view: PlayerView, file: CaseFile, r: Report, visitor: Role,
 /** Whoever killed the target must have been seen there. */
 function absenceWeight(view: PlayerView, file: CaseFile, r: Report, absent: Role): number {
   const died = nightDeath(file, r.target, r.night);
-  if (died.includes('mafia') && absent === killerRoleOn(file, r.night, view.roleList)) return 0;
+  if (died.includes('mafia') && absent === killerRoleOn(file, r.night, view)) return 0;
   if (died.includes('vigilante') && absent === 'Vigilante') return 0;
   return 1;
 }

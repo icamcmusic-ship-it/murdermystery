@@ -10,23 +10,43 @@ export interface Agent {
   writeWill?(view: PlayerView): Statement[];
 }
 
+/** Moves a game along one bot decision at a time. A `null` seat belongs to a person. */
+export class Table {
+  readonly state: GameState;
+  readonly #agents: readonly (Agent | null)[];
+  #willsWrittenFor = 0;
+
+  constructor(state: GameState, agents: readonly (Agent | null)[]) {
+    if (agents.length !== state.players.length) throw new Error('Need exactly one agent per player');
+    this.state = state;
+    this.#agents = agents;
+  }
+
+  /** Plays the next bot decision. Returns false if only people are left to act, or the game is over. */
+  advance(): boolean {
+    const { state } = this;
+    if (state.phase.kind === 'night' && this.#willsWrittenFor < state.day) {
+      this.#willsWrittenFor = state.day;
+      for (const p of living(state)) this.#updateWill(p.id);
+    }
+    const decision = pending(state).find((d) => this.#agents[d.player]);
+    if (!decision) return false;
+    if (decision.kind === 'defend') this.#updateWill(decision.player);
+    const agent = this.#agents[decision.player]!;
+    submit(state, decision.player, agent.decide(viewFor(state, decision.player), decision));
+    return true;
+  }
+
+  #updateWill(id: PlayerId): void {
+    const will = this.#agents[id]?.writeWill?.(viewFor(this.state, id));
+    if (will) setWill(this.state, id, will);
+  }
+}
+
 /** Plays a game to the end, with one agent per seat. */
 export function runGame(state: GameState, agents: Agent[]): Winner {
-  if (agents.length !== state.players.length) throw new Error('Need exactly one agent per player');
-  const updateWill = (id: PlayerId) => {
-    const will = agents[id]!.writeWill?.(viewFor(state, id));
-    if (will) setWill(state, id, will);
-  };
-
-  let willsWrittenFor = 0;
-  while (state.phase.kind !== 'over') {
-    if (state.phase.kind === 'night' && willsWrittenFor < state.day) {
-      for (const p of living(state)) updateWill(p.id);
-      willsWrittenFor = state.day;
-    }
-    const decision = pending(state)[0]!;
-    if (decision.kind === 'defend') updateWill(decision.player);
-    submit(state, decision.player, agents[decision.player]!.decide(viewFor(state, decision.player), decision));
-  }
+  const table = new Table(state, agents);
+  while (table.advance());
+  if (state.phase.kind !== 'over') throw new Error('The game stopped before it was over');
   return state.phase.winner;
 }

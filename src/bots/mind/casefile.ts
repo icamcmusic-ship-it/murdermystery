@@ -131,15 +131,16 @@ function roleAliveOn(file: CaseFile, role: Role, night: number): boolean {
   return ![...file.deaths.values()].some((d) => d.role === role && d.day < night);
 }
 
-/** Which role was doing the killing that night. Public, because deaths reveal roles. */
-export function killerRoleOn(file: CaseFile, night: number, roleList: readonly Role[]): Role | null {
-  return KILLER_ORDER.find((r) => roleList.includes(r) && roleAliveOn(file, r, night)) ?? null;
+/** Which role was doing the killing that night, if any. Public, because deaths reveal roles. */
+export function killerRoleOn(file: CaseFile, night: number, view: PlayerView): Role | null {
+  if (night < view.firstKillNight) return null;
+  return KILLER_ORDER.find((r) => view.roleList.includes(r) && roleAliveOn(file, r, night)) ?? null;
 }
 
 /** The chance that one particular non-Mafia player was framed that night. */
 export function frameChance(file: CaseFile, night: number, view: PlayerView): number {
   if (!view.roleList.includes('Framer') || !roleAliveOn(file, 'Framer', night)) return 0;
-  if (killerRoleOn(file, night, view.roleList) === 'Framer') return 0;
+  if (killerRoleOn(file, night, view) === 'Framer') return 0;
   const targets = view.players.filter((p) => !diedBefore(file, p.id, night)).length - 3;
   return 1 / Math.max(targets, 2);
 }

@@ -67,6 +67,8 @@ export interface GameConfig {
   nominationPasses: number;
   trialsPerDay: number;
   vigilanteBullets: number;
+  /** The Mafia cannot attack before this night. */
+  firstKillNight: number;
   doctorSelfHeals: number;
   /** The game is a draw if this day ends without a winner. */
   maxDays: number;
