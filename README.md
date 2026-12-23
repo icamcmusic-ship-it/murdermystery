@@ -3,9 +3,9 @@
 A single-player social deduction game in the style of Town of Salem. You play
 against rule-based bots: no language model and no server.
 
-**Status: milestone 1 of 6.** The rules engine is complete, and you can watch
-bots play a full game in the terminal. These bots act at random; they are the
-baseline that the smart bots will be measured against.
+**Status: milestone 2 of 6.** The rules engine is complete and town bots reason
+about who is lying. Evil bots still act at random. For now you watch all-bot
+games in the terminal.
 
 ## Try it
 
@@ -20,8 +20,10 @@ npm run watch
 | `npm run watch -- --seed 7` | Replay a particular game |
 | `npm run watch -- --public` | Show only what the whole town sees |
 | `npm run watch -- --as Rose` | Show only what one player sees |
+| `npm run watch -- --thoughts` | Show what the town bots are thinking |
 | `npm run watch -- --delay 300` | Pause between lines |
-| `npm run simulate -- --games 1000` | Play many games and report win rates |
+| `npm run simulate -- --games 1000` | Play many games; report win rates and how accurate the bots' suspicions are |
+| `npm run simulate -- --town random` | The same, with the random baseline |
 | `npm test` | Run the tests |
 | `npm install && npm run typecheck` | Check types |
 
@@ -72,13 +74,17 @@ roles in play is public. When a player dies, their role and will are revealed.
     and nothing else, so they cannot cheat.
   - The state is plain JSON, so it can be saved and resumed.
 - `src/bots/`: things that can play a seat.
+  - `random.ts` is the baseline. `town.ts` holds the town's decision trees.
+  - `mind/evidence.ts` turns claims, reports, votes and deaths into weights;
+    `mind/beliefs.ts` combines them into exact chances for every player's role;
+    `mind/odds.ts` estimates whether an execution helps the town.
 - `src/text/`: turns events and statements into English.
 - `src/cli/`: the terminal commands.
 
 ## Roadmap
 
 1. ~~Rules engine and an all-bot text game~~
-2. Smart town bots: beliefs, claims, accusations and voting
+2. ~~Smart town bots: beliefs, claims, accusations and voting~~
 3. Smart evil bots: fake claims, bluffing and Jester play
 4. Playable browser interface
 5. Balance, personalities and difficulty

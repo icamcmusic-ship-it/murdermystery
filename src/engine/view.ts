@@ -15,6 +15,8 @@ export interface PlayerView {
   roleList: Role[];
   day: number;
   phase: Phase['kind'];
+  /** Discussion rounds still to come today, or null outside discussion. 0 means this is the last one. */
+  roundsLeft: number | null;
   accused: PlayerId | null;
   /** Nomination votes cast so far in the current ballot. */
   votes: Record<PlayerId, PlayerId | null>;
@@ -41,6 +43,7 @@ export function viewFor(state: GameState, id: PlayerId): PlayerView {
     roleList: [...state.config.roles],
     day: state.day,
     phase: phase.kind,
+    roundsLeft: phase.kind === 'discussion' ? state.config.discussionRounds - phase.round : null,
     accused: phase.kind === 'defense' || phase.kind === 'judgement' ? phase.accused : null,
     votes: phase.kind === 'nomination' ? { ...phase.votes } : {},
     acquittedToday: [...state.acquittedToday],

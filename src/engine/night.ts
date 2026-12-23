@@ -4,7 +4,7 @@ import type { Ability, Role } from './roles.ts';
 import type { DeathCause, Finding, GameState, Player, PlayerId } from './types.ts';
 
 /** Who carries out the Mafia kill, in order of preference. */
-const KILLER_ORDER: readonly Role[] = ['Mafioso', 'Godfather', 'Framer'];
+export const KILLER_ORDER: readonly Role[] = ['Mafioso', 'Godfather', 'Framer'];
 
 export function isMafia(player: Player): boolean {
   return ROLES[player.role].side === 'mafia';

@@ -1,4 +1,5 @@
 export * from './game.ts';
+export { KILLER_ORDER } from './night.ts';
 export * from './rng.ts';
 export * from './roles.ts';
 export * from './run.ts';

@@ -1,6 +1,7 @@
 import { parseArgs, styleText } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createRandomBot } from '../bots/random.ts';
+import { createBots } from '../bots/index.ts';
+import type { Thought } from '../bots/thinking.ts';
 import { createGame, runGame } from '../engine/index.ts';
 import type { GameEvent, LoggedEvent } from '../engine/index.ts';
 import { describeEvent } from '../text/describe.ts';
@@ -12,6 +13,8 @@ const USAGE = `Watch an all-bot game.
   --seed <n>      Replay a particular game (default: random)
   --public        Show only what the whole town sees
   --as <name>     Show only what one player sees
+  --thoughts      Show what the town bots are thinking (with --as, only that bot)
+  --town <kind>   smart or random (default: smart)
   --delay <ms>    Pause between lines (default: 0)`;
 
 function fail(message: string): never {
@@ -31,6 +34,8 @@ function readArgs() {
         seed: { type: 'string' },
         public: { type: 'boolean', default: false },
         as: { type: 'string' },
+        thoughts: { type: 'boolean', default: false },
+        town: { type: 'string', default: 'smart' },
         delay: { type: 'string', default: '0' },
         help: { type: 'boolean', default: false },
       },
@@ -46,6 +51,7 @@ if (args.help) {
   process.exit(0);
 }
 if (args.public && args.as !== undefined) fail('Use either --public or --as, not both');
+if (args.town !== 'smart' && args.town !== 'random') fail('--town must be smart or random');
 const seed = args.seed === undefined ? Math.floor(Math.random() * 2 ** 32) : wholeNumber('seed', args.seed);
 const delay = wholeNumber('delay', args.delay);
 
@@ -53,7 +59,15 @@ const state = createGame({ seed });
 const names = state.players.map((p) => p.name);
 const viewer = args.as === undefined ? null : names.findIndex((n) => n.toLowerCase() === args.as!.toLowerCase());
 if (viewer === -1) fail(`No player called "${args.as}". Players: ${names.join(', ')}`);
-runGame(state, names.map((_, seat) => createRandomBot(seed, seat)));
+const thoughts = new Map<number, Thought[]>();
+runGame(state, createBots(seed, names.length, {
+  town: args.town,
+  onThought(t) {
+    // File each thought just before the event it led to.
+    const at = state.log.length;
+    thoughts.set(at, [...(thoughts.get(at) ?? []), t]);
+  },
+}));
 
 function visible({ to }: LoggedEvent): boolean {
   if (to === 'all') return true;
@@ -79,7 +93,16 @@ function print(e: GameEvent, secret: boolean): void {
   }
 }
 
-for (const entry of state.log) {
+function printThoughts(at: number): void {
+  if (!args.thoughts) return;
+  for (const t of thoughts.get(at) ?? []) {
+    if (viewer !== null && t.player !== viewer) continue;
+    console.log(styleText('cyan', `    (${names[t.player]} thinks: ${t.why})`));
+  }
+}
+
+for (const [i, entry] of state.log.entries()) {
+  printThoughts(i);
   if (!visible(entry)) continue;
   print(entry.event, entry.to !== 'all');
   if (delay > 0) await sleep(delay);

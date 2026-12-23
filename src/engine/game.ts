@@ -74,8 +74,13 @@ export function living(state: GameState): Player[] {
   return state.players.filter((p) => p.alive);
 }
 
+/** Votes that put someone on trial: more than half of the living. */
+export function votesNeededFor(livingPlayers: number): number {
+  return Math.floor(livingPlayers / 2) + 1;
+}
+
 export function votesNeeded(state: GameState): number {
-  return Math.floor(living(state).length / 2) + 1;
+  return votesNeededFor(living(state).length);
 }
 
 /**
