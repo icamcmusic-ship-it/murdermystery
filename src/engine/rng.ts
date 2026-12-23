@@ -36,3 +36,13 @@ export function mixSeed(...parts: number[]): number {
   }
   return h >>> 0;
 }
+
+/** Picks a position at random, in proportion to its weight. */
+export function weightedIndex(source: Rng, weights: readonly number[]): number {
+  let roll = random(source) * weights.reduce((a, b) => a + b, 0);
+  for (const [i, w] of weights.entries()) {
+    roll -= w;
+    if (roll < 0) return i;
+  }
+  return weights.length - 1;
+}

@@ -1,56 +1,24 @@
-import { ROLES, mixSeed, random, votesNeededFor } from '../engine/index.ts';
-import type {
-  Decision, PlayerId, PlayerView, Reason, Response, Rng, Statement, TownRole, Verdict,
-} from '../engine/index.ts';
-import { believe } from './mind/beliefs.ts';
-import type { Beliefs } from './mind/beliefs.ts';
-import { changedStory, killerRoleOn, mafiaKilledOn, nightDeath, readCase, sameReport } from './mind/casefile.ts';
-import type { CaseFile, Report } from './mind/casefile.ts';
+import { mixSeed, random, votesNeededFor } from '../engine/index.ts';
+import type { Decision, PlayerId, PlayerView, Response, Rng, Statement, Verdict } from '../engine/index.ts';
+import { killerRoleOn, mafiaKilledOn, nightDeath, readCase, sameReport } from './mind/casefile.ts';
+import type { Report } from './mind/casefile.ts';
 import { gainFromDeath, headcount } from './mind/odds.ts';
+import {
+  WORTH_VOTING, accusersOf, best, createAssessor, describe, iSaidToday, mafiaInterest, mustSpeakUp, percent, reasonAgainst, standsOut,
+  uncertainty, votesAgainst, weighted,
+} from './mind/situation.ts';
+import type { Choice, Situation } from './mind/situation.ts';
+import { closeCall, temperamentOf } from './temperament.ts';
+import type { Temperament } from './temperament.ts';
 import type { ThinkingAgent, Thought } from './thinking.ts';
 
-/** The smallest improvement in the town's odds worth acting on. */
-const WORTH_VOTING = 0.04;
 const WORTH_SHOOTING = 0.02;
-/** From this many players down, hiding a role helps the Mafia more than the town. */
-const OPEN_UP_AT = 5;
-
-/** How much the Mafia would like each claimed role gone. An unclaimed player counts 1. */
-const PRIZE: Record<TownRole, number> = { Sheriff: 4, Investigator: 3.5, Lookout: 3, Doctor: 3, Vigilante: 2.5, Escort: 2.5 };
-
-interface Situation {
-  view: PlayerView;
-  file: CaseFile;
-  beliefs: Beliefs;
-  names: string[];
-  /** Living players other than me. */
-  others: PlayerId[];
-  /** What executing each player would do for the town, best first. */
-  suspects: { id: PlayerId; gain: number }[];
-}
-
-type Choice<T> = { pick: T; why: string };
 
 /** Plays any town role: works out who is who, then follows a decision tree for each choice. */
 export function createTownBot(gameSeed: number, seat: PlayerId, onThought?: (t: Thought) => void): ThinkingAgent {
   const source: Rng = { rng: mixSeed(gameSeed, seat, 0x70e4) };
-  let cached: { key: number; situation: Situation } | null = null;
-
-  function assess(view: PlayerView): Situation {
-    // Nomination votes are not evidence, so beliefs hold steady through a ballot.
-    const key = view.events.reduce((n, e) => (e.type === 'nominated' || e.type === 'voteStart' ? n : n + 1), 0);
-    if (cached?.key === key) return { ...cached.situation, view };
-    const file = readCase(view);
-    const beliefs = believe(view, file);
-    const others = view.players.filter((p) => p.alive && p.id !== view.me).map((p) => p.id);
-    const count = headcount(view);
-    const suspects = others
-      .map((id) => ({ id, gain: gainFromDeath(count, beliefs, id, 'execution') }))
-      .sort((a, b) => b.gain - a.gain);
-    const situation = { view, file, beliefs, others, suspects, names: view.players.map((p) => p.name) };
-    cached = { key, situation };
-    return situation;
-  }
+  const temper = temperamentOf(source);
+  const assess = createAssessor();
 
   function decide(view: PlayerView, decision: Decision): Response {
     const s = assess(view);
@@ -63,7 +31,7 @@ export function createTownBot(gameSeed: number, seat: PlayerId, onThought?: (t: 
         return { kind: 'night', target: pick };
       }
       case 'speak': {
-        const { pick, why } = chooseWords(s);
+        const { pick, why } = chooseWords(s, temper, source);
         note(why);
         return { kind: 'speak', statements: pick.slice(0, decision.maxStatements) };
       }
@@ -71,12 +39,12 @@ export function createTownBot(gameSeed: number, seat: PlayerId, onThought?: (t: 
         note('I am on trial, so I tell the town everything I know');
         return { kind: 'defend', statements: testify(s, decision.maxStatements) };
       case 'nominate': {
-        const { pick, why } = chooseNominee(s, decision.candidates);
+        const { pick, why } = chooseNominee(s, decision.candidates, temper);
         note(why);
         return { kind: 'nominate', target: pick };
       }
       case 'judge': {
-        const { pick, why } = chooseVerdict(s, decision.accused);
+        const { pick, why } = chooseVerdict(s, decision.accused, temper);
         note(why);
         return { kind: 'judge', verdict: pick };
       }
@@ -136,13 +104,6 @@ function chooseTarget(s: Situation, targets: PlayerId[], source: Rng): Choice<Pl
   }
 }
 
-/** How attractive a player looks as the Mafia's next victim. */
-function mafiaInterest(s: Situation, id: PlayerId): number {
-  const claims = s.file.testimony[id]!.claims;
-  const claimed = claims.length === 1 && ROLES[claims[0]!].side === 'town' ? PRIZE[claims[0] as TownRole] : 1;
-  return s.beliefs.town[id]! * claimed;
-}
-
 function killerChance({ beliefs, file, view }: Situation, id: PlayerId): number {
   const killer = killerRoleOn(file, view.day, view);
   return killer ? beliefs.role(id, killer) : 0;
@@ -150,17 +111,15 @@ function killerChance({ beliefs, file, view }: Situation, id: PlayerId): number 
 
 // --- Day: talking --------------------------------------------------------
 
-function chooseWords(s: Situation): Choice<Statement[]> {
+function chooseWords(s: Situation, temper: Temperament, source: Rng): Choice<Statement[]> {
   const { view, file, names } = s;
   const mine = file.testimony[view.me]!;
-  const today = view.events.filter((e) => e.type === 'said' && e.day === view.day);
-  const saidToday = (test: (st: Statement) => boolean) =>
-    today.some((e) => e.type === 'said' && e.player === view.me && test(e.statement));
 
-  const top = s.suspects[0];
+  // Not always the very top suspect: people differ on close calls.
+  const top = s.suspects.length > 0 ? closeCall(s.suspects, (x) => x.gain, temper, source) : undefined;
   const accusation: Statement[] = [];
-  if (top && top.gain > WORTH_VOTING && standsOut(s, top.id) && !saidToday((st) => st.type === 'accuse' && st.target === top.id)) {
-    accusation.push({ type: 'accuse', target: top.id, reason: reasonAgainst(s, top.id) });
+  if (top && top.gain > temper.caution * WORTH_VOTING && standsOut(s, top.id) && !iSaidToday(view, (st) => st.type === 'accuse' && st.target === top.id)) {
+    accusation.push({ type: 'accuse', target: top.id, reason: reasonAgainst(s, top.id, file.myReports.some((r) => implicates(s, r).includes(top.id))) });
   }
   const hasClaimed = mine.claims.length > 0;
   const news = untold(s);
@@ -178,23 +137,15 @@ function chooseWords(s: Situation): Choice<Statement[]> {
         why: `${names[impostor]} claims my role, so they are lying`,
       };
     }
-    const accusers = new Set(
-      today.flatMap((e) =>
-        e.type === 'said' && (e.statement.type === 'accuse' || e.statement.type === 'counter') && e.statement.target === view.me ? [e.player] : [],
-      ),
-    );
-    const askers = new Set(
-      today.flatMap((e) =>
-        e.type === 'said' && e.statement.type === 'ask' && e.statement.question === 'role' && e.statement.target === view.me ? [e.player] : [],
-      ),
-    );
-    if (accusers.size >= 2 || askers.size >= 2) return { pick: testify(s, 3), why: 'The town is turning on me, so I claim my role' };
-    if (s.others.length + 1 <= OPEN_UP_AT) return { pick: testify(s, 3), why: 'Few of us are left, so it is time to be open' };
+    if (mustSpeakUp(view, view.me)) {
+      const why = accusersOf(view, view.me).size >= 2 ? 'The town is turning on me' : 'It is time to be open';
+      return { pick: testify(s, 3), why: `${why}, so I claim my role` };
+    }
 
     const proof = file.myReports.find((r) => implicates(s, r).length > 0);
     if (proof) {
       const culprit = implicates(s, proof)[0]!;
-      if (view.roundsLeft! > 0) {
+      if (view.roundsLeft! > 0 && !temper.blunt) {
         const hint: Statement = { type: 'accuse', target: culprit, reason: 'result' };
         return { pick: [hint], why: `My results point at ${names[culprit]}. I accuse them without giving my role away yet` };
       }
@@ -207,44 +158,20 @@ function chooseWords(s: Situation): Choice<Statement[]> {
 
   if (accusation.length > 0) return { pick: accusation, why: `I suspect ${describe(s, top!.id)}` };
 
-  const pressed = s.others.find((id) => {
-    const against = new Set(today.flatMap((e) => (e.type === 'said' && e.statement.type === 'accuse' && e.statement.target === id ? [e.player] : [])));
-    return against.size >= 2 && s.beliefs.town[id]! > 0.85 && !file.testimony[view.me]!.defended.has(id);
-  });
+  const pressed = s.others.find(
+    (id) => accusersOf(view, id).size >= 2 && s.beliefs.town[id]! > 0.85 && !mine.defended.has(id),
+  );
   if (pressed !== undefined) {
     return { pick: [{ type: 'defend', target: pressed, reason: 'hunch' }], why: `${names[pressed]} is under fire, and I trust them` };
   }
 
   // Nobody stands out, so press whoever is least accounted for.
   const silent = s.suspects.filter(({ id }) => file.testimony[id]!.claims.length === 0 && s.beliefs.town[id]! < 0.9);
-  const target = silent.sort((a, b) => s.beliefs.town[a.id]! - s.beliefs.town[b.id]!)[0]?.id;
-  if (target !== undefined && !saidToday((st) => st.type === 'ask')) {
+  const target = silent.length > 0 ? closeCall(silent, ({ id }) => 1 - s.beliefs.town[id]!, temper, source).id : undefined;
+  if (target !== undefined && random(source) < temper.talkative && !iSaidToday(view, (st) => st.type === 'ask')) {
     return { pick: [{ type: 'ask', target, question: 'role' }], why: `I want to hear from ${names[target]}` };
   }
   return { pick: [], why: 'I have nothing useful to add' };
-}
-
-function reasonAgainst(s: Situation, id: PlayerId): Reason {
-  const t = s.file.testimony[id]!;
-  if (s.file.myReports.some((r) => implicates(s, r).includes(id))) return 'result';
-  const revealed = [...s.file.deaths.values()].map((d) => d.role);
-  const contested = t.claims.some(
-    (role) => role === s.view.myRole || revealed.includes(role) || s.others.some((o) => o !== id && s.file.testimony[o]!.claims.includes(role)),
-  );
-  if (t.claims.length > 1 || changedStory(t) || contested) return 'contradiction';
-  const sidedWithMafia = s.file.ballots.some(
-    (b) => ROLES[s.view.players[b.accused]!.role ?? 'Jester'].side === 'mafia' && b.votes.some((v) => v.player === id && v.verdict === 'innocent'),
-  );
-  if (sidedWithMafia) return 'voting';
-  const spoken = s.view.events.some((e) => e.type === 'said' && e.player === id);
-  // Only fair once everyone has had a turn.
-  return !spoken && (s.view.day > 1 || s.view.roundsLeft === 0) ? 'quiet' : 'hunch';
-}
-
-/** Whether there is any real evidence against a player, beyond the odds everyone starts with. */
-function standsOut({ view, beliefs }: Situation, id: PlayerId): boolean {
-  const unknown = view.players.filter((p) => p.role === null).length;
-  return beliefs.mafia[id]! > (1.1 * headcount(view).mafia) / unknown;
 }
 
 /** Living players that one of my results gives me good reason to suspect. */
@@ -280,51 +207,21 @@ function testify(s: Pick<Situation, 'view' | 'file'>, limit: number): Statement[
 
 // --- Day: voting ---------------------------------------------------------
 
-function chooseNominee(s: Situation, candidates: PlayerId[]): Choice<PlayerId | null> {
-  const votes = (id: PlayerId) => Object.entries(s.view.votes).filter(([by, v]) => v === id && Number(by) !== s.view.me).length;
-  const worthwhile = s.suspects.filter(({ id, gain }) => candidates.includes(id) && gain > WORTH_VOTING);
+function chooseNominee(s: Situation, candidates: PlayerId[], temper: Temperament): Choice<PlayerId | null> {
+  const worthwhile = s.suspects.filter(({ id, gain }) => candidates.includes(id) && gain > temper.caution * WORTH_VOTING);
   if (worthwhile.length === 0) return { pick: null, why: 'Nobody is worth the risk of a trial' };
   // A slightly weaker suspect who can actually be convicted beats a lone vote.
   const needed = votesNeededFor(s.others.length + 1);
   const { id } = worthwhile.reduce((a, b) => {
-    const score = (x: typeof a) => x.gain * (1 + votes(x.id) / needed);
+    const score = (x: typeof a) => x.gain * (1 + (temper.follower * votesAgainst(s.view, x.id)) / needed);
     return score(b) > score(a) ? b : a;
   });
   return { pick: id, why: `Voting for ${describe(s, id)}` };
 }
 
-function chooseVerdict(s: Situation, accused: PlayerId): Choice<Verdict> {
+function chooseVerdict(s: Situation, accused: PlayerId, temper: Temperament): Choice<Verdict> {
   const gain = s.suspects.find((x) => x.id === accused)!.gain;
-  if (gain > 0) return { pick: 'guilty', why: `Convicting ${describe(s, accused)}` };
+  if (gain > (temper.caution - 1) * 0.02) return { pick: 'guilty', why: `Convicting ${describe(s, accused)}` };
   return { pick: 'innocent', why: `Sparing ${describe(s, accused)}: it is not worth the risk` };
 }
 
-// --- Helpers -------------------------------------------------------------
-
-function percent(chance: number): string {
-  return `${Math.round(100 * chance)}%`;
-}
-
-function describe({ beliefs, names }: Situation, id: PlayerId): string {
-  return `${names[id]} (${percent(beliefs.mafia[id]!)} Mafia, ${percent(beliefs.jester[id]!)} Jester)`;
-}
-
-function uncertainty(chances: number[]): number {
-  return chances.reduce((sum, c) => (c > 0 ? sum - c * Math.log2(c) : sum), 0);
-}
-
-/** The highest scorer, breaking near-ties at random so that bots are not predictable. */
-function best(ids: PlayerId[], score: (id: PlayerId) => number, source: Rng): PlayerId {
-  const scored = ids.map((id) => ({ id, score: score(id) + random(source) * 0.01 }));
-  return scored.reduce((a, b) => (b.score > a.score ? b : a)).id;
-}
-
-function weighted(ids: PlayerId[], weight: (id: PlayerId) => number, source: Rng): PlayerId {
-  const weights = ids.map((id) => Math.max(weight(id), 1e-6));
-  let roll = random(source) * weights.reduce((a, b) => a + b, 0);
-  for (const [i, w] of weights.entries()) {
-    roll -= w;
-    if (roll < 0) return ids[i]!;
-  }
-  return ids.at(-1)!;
-}

@@ -13,8 +13,9 @@ const USAGE = `Watch an all-bot game.
   --seed <n>      Replay a particular game (default: random)
   --public        Show only what the whole town sees
   --as <name>     Show only what one player sees
-  --thoughts      Show what the town bots are thinking (with --as, only that bot)
+  --thoughts      Show what the bots are thinking (with --as, only that bot)
   --town <kind>   smart or random (default: smart)
+  --evil <kind>   smart or random, for the Mafia and the Jester (default: smart)
   --delay <ms>    Pause between lines (default: 0)`;
 
 function fail(message: string): never {
@@ -36,6 +37,7 @@ function readArgs() {
         as: { type: 'string' },
         thoughts: { type: 'boolean', default: false },
         town: { type: 'string', default: 'smart' },
+        evil: { type: 'string', default: 'smart' },
         delay: { type: 'string', default: '0' },
         help: { type: 'boolean', default: false },
       },
@@ -52,6 +54,7 @@ if (args.help) {
 }
 if (args.public && args.as !== undefined) fail('Use either --public or --as, not both');
 if (args.town !== 'smart' && args.town !== 'random') fail('--town must be smart or random');
+if (args.evil !== 'smart' && args.evil !== 'random') fail('--evil must be smart or random');
 const seed = args.seed === undefined ? Math.floor(Math.random() * 2 ** 32) : wholeNumber('seed', args.seed);
 const delay = wholeNumber('delay', args.delay);
 
@@ -62,6 +65,7 @@ if (viewer === -1) fail(`No player called "${args.as}". Players: ${names.join(',
 const thoughts = new Map<number, Thought[]>();
 runGame(state, createBots(seed, names.length, {
   town: args.town,
+  evil: args.evil,
   onThought(t) {
     // File each thought just before the event it led to.
     const at = state.log.length;

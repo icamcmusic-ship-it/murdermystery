@@ -10,6 +10,8 @@ interface Job {
   firstSeed: number;
   games: number;
   town: BotKind;
+  evil: BotKind;
+  firstKillNight: number;
 }
 
 const BUCKETS = 10;
@@ -26,14 +28,15 @@ function emptyStats() {
 }
 type Stats = ReturnType<typeof emptyStats>;
 
-function play({ firstSeed, games, town }: Job): Stats {
+function play({ firstSeed, games, town, evil, firstKillNight }: Job): Stats {
   const stats = emptyStats();
   for (let seed = firstSeed; seed < firstSeed + games; seed++) {
-    const state = createGame({ seed });
+    const state = createGame({ seed, config: { firstKillNight } });
     const bots = createBots(seed, state.players.length, {
       town,
+      evil,
       onThought(t) {
-        if (t.about !== 'judge') return;
+        if (t.about !== 'judge' || ROLES[state.players[t.player]!.role].side !== 'town') return;
         for (const p of state.players) {
           if (!p.alive || p.id === t.player) continue;
           const chance = t.mafia[p.id]!;
@@ -82,13 +85,16 @@ async function main(): Promise<void> {
       games: { type: 'string', default: '1000' },
       seed: { type: 'string', default: '1' },
       town: { type: 'string', default: 'smart' },
+      evil: { type: 'string', default: 'smart' },
+      peaceful: { type: 'boolean', default: false },
     },
   });
   const games = Number(values.games);
   const firstSeed = Number(values.seed);
-  const town = values.town;
-  if (!Number.isInteger(games) || games < 1 || !Number.isInteger(firstSeed) || firstSeed < 0 || (town !== 'smart' && town !== 'random')) {
-    console.error('Usage: npm run simulate -- [--games <count>] [--seed <first seed>] [--town smart|random]');
+  const { town, evil } = values;
+  const isKind = (x: string): x is BotKind => x === 'smart' || x === 'random';
+  if (!Number.isInteger(games) || games < 1 || !Number.isInteger(firstSeed) || firstSeed < 0 || !isKind(town) || !isKind(evil)) {
+    console.error('Usage: npm run simulate -- [--games <count>] [--seed <first seed>] [--town smart|random] [--evil smart|random] [--peaceful]');
     process.exit(1);
   }
 
@@ -97,7 +103,7 @@ async function main(): Promise<void> {
   const workers = Math.min(availableParallelism(), Math.ceil(games / 50));
   const jobs = Array.from({ length: workers }, (_, i): Job => {
     const from = Math.floor((games * i) / workers);
-    return { firstSeed: firstSeed + from, games: Math.floor((games * (i + 1)) / workers) - from, town };
+    return { firstSeed: firstSeed + from, games: Math.floor((games * (i + 1)) / workers) - from, town, evil, firstKillNight: values.peaceful ? 2 : 1 };
   });
   const stats = (await Promise.all(jobs.map(runInWorker))).reduce(add, emptyStats());
 
@@ -106,7 +112,7 @@ async function main(): Promise<void> {
     const total = r.town + r.mafia + r.neutral;
     return `${(total / games).toFixed(2)} per game: Mafia ${percent(r.mafia, total)}, Town ${percent(r.town, total)}, Jester ${percent(r.neutral, total)}`;
   };
-  console.log(`${games} games, ${town} town against random evil, in ${((performance.now() - started) / 1000).toFixed(1)}s`);
+  console.log(`${games} games, ${town} town against ${evil} evil${values.peaceful ? ', peaceful first night' : ''}, in ${((performance.now() - started) / 1000).toFixed(1)}s`);
   for (const [winner, count] of Object.entries(stats.wins)) console.log(`  ${winner.padEnd(7)} ${percent(count, games)}`);
   console.log(`  average length ${(stats.days / games).toFixed(1)} days`);
   console.log(`  executions ${sides(stats.executed)}`);
