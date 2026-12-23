@@ -63,6 +63,10 @@ function suggestions(view: PlayerView): Suggestion[] {
   const isTown = ROLES[view.myRole].side === 'town';
   const myRole: Statement = view.myRole === 'Mayor' ? { type: 'reveal' } : { type: 'claim', role: view.myRole };
   const claimed = mine.some((m) => m.type === 'claim' || m.type === 'counter' || m.type === 'reveal' || m.type === 'report');
+  // A rumored role that nobody has claimed yet, not even a teammate.
+  const taken = view.events.flatMap((e) =>
+    e.type !== 'said' ? [] : e.statement.type === 'claim' || e.statement.type === 'counter' ? [e.statement.role] : e.statement.type === 'report' ? [e.statement.finding.by] : []);
+  const bluff = view.spares.find((r) => !taken.includes(r));
   const out: Suggestion[] = [];
   const add = (say: Statement, to?: string) => {
     if (!out.some((o) => same(o.say, say))) out.push(to === undefined ? { say } : { to, say });
@@ -74,7 +78,7 @@ function suggestions(view: PlayerView): Suggestion[] {
       const to = `${name} asked: ${QUESTION[s.question]}`;
       if (s.question === 'role') {
         if (isTown) add(myRole, to);
-        else if (!claimed && view.spares.length > 0) add({ type: 'claim', role: view.spares[0]! }, `${to} This lie is safe.`);
+        else if (!claimed && bluff) add({ type: 'claim', role: bluff }, `${to} No one else has this role.`);
         add({ type: 'dodge' }, to);
       } else if (s.question === 'lastNight') add(news.at(-1) ?? { type: 'dodge' }, to);
       else if (s.question === 'whyMe') add({ type: 'accuse', target: player, reason: 'hunch' }, to);
