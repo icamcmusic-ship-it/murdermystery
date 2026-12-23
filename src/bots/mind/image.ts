@@ -4,7 +4,7 @@ import { assess } from './situation.ts';
 import type { Situation } from './situation.ts';
 
 const PRIVATE: ReadonlySet<GameEvent['type']> = new Set([
-  'yourRole', 'mafiaTeam', 'result', 'mafiaAction', 'wasBlocked', 'wasSaved',
+  'yourRole', 'mafiaTeam', 'result', 'mafiaAction', 'mark', 'goalMet', 'wasBlocked', 'wasSaved',
 ]);
 
 /** A seat number that belongs to nobody. */
@@ -16,10 +16,13 @@ const NOBODY = -1;
  * view, so imagining is not cheating.
  */
 export function publicEye(view: PlayerView, lines: readonly Statement[] = []): Situation {
+  const proven = new Set(view.events.flatMap((e) => (e.type === 'revealed' ? [e.player] : [])));
   return assess({
     ...view,
     me: NOBODY,
-    players: view.players.map((p) => ({ ...p, role: p.alive ? null : p.role })),
+    spares: [],
+    mark: null,
+    players: view.players.map((p) => ({ ...p, role: !p.alive || proven.has(p.id) ? p.role : null })),
     events: [
       ...view.events.filter((e) => !PRIVATE.has(e.type)),
       ...lines.map((statement): GameEvent => ({ type: 'said', day: view.day, player: view.me, statement, during: 'discussion' })),

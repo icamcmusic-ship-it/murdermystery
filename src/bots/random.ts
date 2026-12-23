@@ -1,6 +1,6 @@
-import { CLUES, QUESTIONS, ROLES, TOWN_ROLES, mixSeed, pick, random, shuffle } from '../engine/index.ts';
+import { CLUES, QUESTIONS, REPORTS_ON_SELF, ROLES, TOWN_ROLES, mixSeed, pick, random, shuffle } from '../engine/index.ts';
 import type {
-  Agent, Decision, Finding, PlayerId, PlayerView, Response, Rng, Statement, TownRole, Verdict,
+  Agent, Decision, Finding, PlayerId, PlayerView, ReportingRole, Response, Rng, Statement, TownRole, Verdict,
 } from '../engine/index.ts';
 
 /**
@@ -15,7 +15,7 @@ export function createRandomBot(gameSeed: number, seat: PlayerId): Agent {
 
   function claimedRole(view: PlayerView): TownRole {
     const honest = TOWN_ROLES.find((r) => r === view.myRole);
-    return honest ?? (fakeRole ??= pick(source, TOWN_ROLES));
+    return honest ?? (fakeRole ??= pick(source, TOWN_ROLES.filter((r) => view.roleList.includes(r))));
   }
 
   function others(view: PlayerView): PlayerId[] {
@@ -30,7 +30,7 @@ export function createRandomBot(gameSeed: number, seat: PlayerId): Agent {
     });
   }
 
-  function madeUpFinding(view: PlayerView, by: TownRole, target: PlayerId): Finding {
+  function madeUpFinding(view: PlayerView, by: ReportingRole, target: PlayerId): Finding {
     switch (by) {
       case 'Sheriff':
         return { by, suspicious: chance(0.4) };
@@ -42,6 +42,16 @@ export function createRandomBot(gameSeed: number, seat: PlayerId): Agent {
       }
       case 'Doctor':
         return { by, saved: chance(0.2) };
+      case 'Tracker':
+        return { by, visited: chance(0.5) ? view.me : null };
+      case 'Detective':
+        return { by, active: chance(0.5) };
+      case 'Gunsmith':
+        return { by, armed: chance(0.4) };
+      case 'Psychic':
+        return { by, good: chance(0.6) };
+      case 'Spy':
+        return { by, visited: [target] };
       default:
         return { by };
     }
@@ -52,8 +62,10 @@ export function createRandomBot(gameSeed: number, seat: PlayerId): Agent {
       const known = honestReports(view);
       return known.length > 0 ? pick(source, known) : null;
     }
-    const target = pick(source, others(view));
-    return { type: 'report', night: view.day, target, finding: madeUpFinding(view, claimedRole(view), target) };
+    const by = claimedRole(view);
+    if (by === 'Mayor' || by === 'Villager' || by === 'Blacksmith' || by === 'Alchemist') return null;
+    const other = pick(source, others(view));
+    return { type: 'report', night: view.day, target: REPORTS_ON_SELF.has(by) ? view.me : other, finding: madeUpFinding(view, by, other) };
   }
 
   function chatter(view: PlayerView): Statement[] {

@@ -1,56 +1,98 @@
-import { ROLES } from '../../engine/index.ts';
-import type { PlayerId, PlayerView, Side } from '../../engine/index.ts';
+import { ROLES, teamOf } from '../../engine/index.ts';
+import type { PlayerId, PlayerView, Team } from '../../engine/index.ts';
 import type { Beliefs } from './beliefs.ts';
 
-/** How many of each side are alive. Public, because deaths reveal roles. */
-export type Headcount = Record<Side, number>;
+/** How many of each team are alive. Public, because deaths reveal roles. */
+export type Headcount = Record<Team, number>;
+
+const TEAMS: readonly Team[] = ['town', 'mafia', 'killer', 'jester', 'loner'];
 
 export function headcount(view: PlayerView): Headcount {
-  const count: Headcount = { town: 0, mafia: 0, neutral: 0 };
-  for (const r of view.roleList) count[ROLES[r].side]++;
-  for (const p of view.players) if (!p.alive) count[ROLES[p.role!].side]--;
+  const count: Headcount = { town: -view.spareCount, mafia: 0, killer: 0, jester: 0, loner: 0 };
+  for (const r of view.roleList) count[ROLES[r].team]++;
+  for (const p of view.players) if (!p.alive) count[teamOf(p.role!)]--;
   return count;
 }
 
 /** A rough model of a competent town: how often each thing happens in a day and night. */
 const EXECUTION = 0.6;
-const EXECUTED: Headcount = { town: 0.2, mafia: 0.7, neutral: 0.1 };
-const KILL = 0.85;
+/** Who gets executed, before allowing for how many of each are left. */
+const EXECUTED = { threat: 0.7, town: 0.2, jester: 0.1, loner: 0.08 };
+const MAFIA_KILL = 0.8;
+const LONE_KILL = 0.7;
 
 const memo = new Map<string, number>();
 
+function settled(c: Headcount): number | null {
+  if (c.town <= 0) return 0;
+  if (c.mafia + c.killer <= 0) return 1;
+  const total = TEAMS.reduce((sum, t) => sum + c[t], 0);
+  if (c.mafia >= total - c.mafia) return 0;
+  return c.killer > 0 && total <= 2 ? 0 : null;
+}
+
+const without = (c: Headcount, team: Team): Headcount => ({ ...c, [team]: c[team] - 1 });
+
 /** The town's rough chance to win, with the day about to start. */
 function atDawn(c: Headcount): number {
-  if (c.mafia <= 0) return c.town > 0 ? 1 : 0;
-  if (c.mafia >= c.town + c.neutral) return 0;
-  const key = `${c.town},${c.mafia},${c.neutral}`;
+  const end = settled(c);
+  if (end !== null) return end;
+  const key = TEAMS.map((t) => c[t]).join();
   const cached = memo.get(key);
   if (cached !== undefined) return cached;
 
-  // The jester being executed is a loss, so it adds nothing to the sum.
-  const neutral = c.neutral > 0 ? EXECUTED.neutral : 0;
-  const share = EXECUTION / (EXECUTED.town + EXECUTED.mafia + neutral);
-  const changes =
-    share * EXECUTED.mafia * atDusk({ ...c, mafia: c.mafia - 1 }) +
-    share * EXECUTED.town * atDusk({ ...c, town: c.town - 1 }) +
-    (1 - EXECUTION) * KILL * afterKill(c);
+  const threats = c.mafia + c.killer;
+  const chances: [Team, number][] = [
+    ['mafia', (EXECUTED.threat * c.mafia) / threats],
+    ['killer', (EXECUTED.threat * c.killer) / threats],
+    ['town', EXECUTED.town],
+    ['jester', c.jester > 0 ? EXECUTED.jester : 0],
+    ['loner', c.loner > 0 ? EXECUTED.loner : 0],
+  ];
+  const all = chances.reduce((sum, [, p]) => sum + p, 0);
+  let value = 0;
+  for (const [team, p] of chances) {
+    // The Jester being executed is a loss, so it adds nothing.
+    if (p > 0 && team !== 'jester') value += ((EXECUTION * p) / all) * atDusk(without(c, team));
+  }
+  const { quiet, rest } = night(c);
+  value += (1 - EXECUTION) * rest;
   // With no execution and no kill, the same day starts again.
-  const value = changes / (1 - (1 - EXECUTION) * (1 - KILL));
+  value /= 1 - (1 - EXECUTION) * quiet;
   memo.set(key, value);
   return value;
 }
 
-function afterKill(c: Headcount): number {
-  const targets = c.town + c.neutral;
-  const town = c.town > 0 ? (c.town / targets) * atDawn({ ...c, town: c.town - 1 }) : 0;
-  return town + (c.neutral > 0 ? (c.neutral / targets) * atDawn({ ...c, neutral: c.neutral - 1 }) : 0);
+/** Plays out a night: the chance that nobody dies, and the value of everything else. */
+function night(c: Headcount): { quiet: number; rest: number } {
+  const mafiaKills = c.mafia > 0 ? MAFIA_KILL : 0;
+  const loneKills = c.killer > 0 ? LONE_KILL : 0;
+  const afterLone = (state: Headcount): number => {
+    const prey = TEAMS.filter((t) => t !== 'killer' && state[t] > 0);
+    const total = prey.reduce((sum, t) => sum + state[t], 0);
+    return prey.reduce((sum, t) => sum + (state[t] / total) * atDawn(without(state, t)), 0);
+  };
+  let rest = (1 - mafiaKills) * loneKills * (loneKills > 0 ? afterLone(c) : 0);
+  const prey = TEAMS.filter((t) => t !== 'mafia' && c[t] > 0);
+  const total = prey.reduce((sum, t) => sum + c[t], 0);
+  if (mafiaKills > 0) {
+    for (const t of prey) {
+      const left = without(c, t);
+      const share = mafiaKills * (c[t] / total);
+      const strikesBack = c.killer > 0 && settled(left) === null ? loneKills : 0;
+      rest += share * (strikesBack > 0 ? strikesBack * afterLone(left) : 0);
+      rest += share * (1 - strikesBack) * atDawn(left);
+    }
+  }
+  return { quiet: (1 - mafiaKills) * (1 - loneKills), rest };
 }
 
 /** The town's rough chance to win, with the night about to start. */
 export function atDusk(c: Headcount): number {
-  if (c.mafia <= 0) return c.town > 0 ? 1 : 0;
-  if (c.mafia >= c.town + c.neutral) return 0;
-  return KILL * afterKill(c) + (1 - KILL) * atDawn(c);
+  const end = settled(c);
+  if (end !== null) return end;
+  const { quiet, rest } = night(c);
+  return rest + quiet * atDawn(c);
 }
 
 /**
@@ -58,9 +100,11 @@ export function atDusk(c: Headcount): number {
  * the Jester loses the game; shooting them at night is safe.
  */
 export function gainFromDeath(count: Headcount, beliefs: Beliefs, id: PlayerId, how: 'execution' | 'shot'): number {
-  const without = (side: Side) => (count[side] > 0 ? atDusk({ ...count, [side]: count[side] - 1 }) : 0);
-  const jester = how === 'execution' ? 0 : without('neutral');
-  return (
-    beliefs.mafia[id]! * without('mafia') + beliefs.town[id]! * without('town') + beliefs.jester[id]! * jester - atDusk(count)
-  );
+  let value = 0;
+  for (const team of TEAMS) {
+    const chance = beliefs.team[team][id]!;
+    if (chance === 0 || count[team] <= 0 || (team === 'jester' && how === 'execution')) continue;
+    value += chance * atDusk(without(count, team));
+  }
+  return value - atDusk(count);
 }

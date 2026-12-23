@@ -11,6 +11,8 @@ export interface Temperament {
   follower: number;
   /** Reveals what they know at once instead of hinting first. */
   blunt: boolean;
+  /** The chance of adding a remark that isn't strictly business. */
+  chatty: number;
   /** How readily they go with their second or third idea when it is nearly as good. */
   whim: number;
 }
@@ -22,6 +24,7 @@ export function temperamentOf(source: Rng): Temperament {
     talkative: between(0.35, 1),
     follower: between(0.4, 1.8),
     blunt: random(source) < 0.3,
+    chatty: between(0.15, 0.7),
     whim: between(0.005, 0.03),
   };
 }

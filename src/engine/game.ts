@@ -1,25 +1,27 @@
 import { emit } from './log.ts';
-import { abilityTonight, isMafia, legalTargets, resolveNight } from './night.ts';
-import { ALL_ROLES, ROLES } from './roles.ts';
+import { abilityTonight, legalTargets, resolveNight } from './night.ts';
+import type { NightDeath } from './night.ts';
+import { isMafia, voteWeight, winnerNow } from './outcome.ts';
+import { ALL_ROLES, CLASSIC_ROLES, PASSIVE, ROLES } from './roles.ts';
 import type { Role } from './roles.ts';
-import { shuffle } from './rng.ts';
+import { pick, shuffle } from './rng.ts';
+import { NAMES } from './setup.ts';
 import { checkStatement } from './statements.ts';
 import type {
-  DeathCause, Decision, GameConfig, GameState, Phase, Player, PlayerId, Response, Statement, Verdict, Winner,
+  Decision, GameConfig, GameState, Phase, Player, PlayerId, Response, Statement, Verdict, Winner,
 } from './types.ts';
 
 export const DEFAULT_CONFIG: Readonly<GameConfig> = {
-  names: ['Rose', 'Finn', 'Cole', 'Ada', 'Hugo', 'Ivy', 'Milo', 'Nora', 'Otis', 'Wren'],
-  roles: [...ALL_ROLES],
+  names: NAMES.slice(0, CLASSIC_ROLES.length),
+  roles: [...CLASSIC_ROLES],
+  spares: [],
   discussionRounds: 2,
   maxStatementsPerTurn: 3,
   maxWillLength: 30,
   nominationPasses: 2,
   trialsPerDay: 2,
-  vigilanteBullets: 2,
   firstKillNight: 1,
-  doctorSelfHeals: 1,
-  maxDays: 15,
+  maxDays: 20,
 };
 
 export interface NewGame {
@@ -35,6 +37,9 @@ export function createGame({ seed, config: overrides, deal }: NewGame): GameStat
   if (deal) config.roles = [...deal];
   if (config.names.length !== config.roles.length) throw new Error('Need exactly one role per player');
   if (new Set(config.names).size !== config.names.length) throw new Error('Player names must be unique');
+  const listed = [...config.roles, ...config.spares];
+  if (new Set(listed).size !== listed.length) throw new Error('Every role on the list must be different');
+  if (config.spares.some((r) => ROLES[r].side !== 'town')) throw new Error('Only town roles can be spare');
   // Public, so it must not hint at the deal.
   config.roles.sort((a, b) => ALL_ROLES.indexOf(a) - ALL_ROLES.indexOf(b));
 
@@ -49,8 +54,16 @@ export function createGame({ seed, config: overrides, deal }: NewGame): GameStat
       role: roles[id]!,
       alive: true,
       will: [],
-      bullets: roles[id] === 'Vigilante' ? config.vigilanteBullets : 0,
-      selfHeals: roles[id] === 'Doctor' ? config.doctorSelfHeals : 0,
+      charges: ROLES[roles[id]!].charges ?? null,
+      selfHeal: roles[id] === 'Doctor',
+      armor: roles[id] === 'Blacksmith',
+      mark: null,
+      doused: false,
+      poisoned: null,
+      silenced: null,
+      revealed: false,
+      triedOnce: false,
+      goalMet: false,
     })),
     day: 0,
     phase: { kind: 'night', actions: {} },
@@ -60,15 +73,29 @@ export function createGame({ seed, config: overrides, deal }: NewGame): GameStat
   };
   if (winnerNow(state)) throw new Error('This role list is already decided before the game starts');
 
-  emit(state, 'all', { type: 'gameStart', roleList: config.roles });
+  emit(state, 'all', { type: 'gameStart', roleList: publicRoles(config), spareCount: config.spares.length });
   for (const p of state.players) emit(state, [p.id], { type: 'yourRole', player: p.id, role: p.role });
   const mafia = state.players.filter(isMafia);
   emit(state, mafia.map((p) => p.id), {
     type: 'mafiaTeam',
     members: mafia.map((p) => ({ player: p.id, role: p.role })),
+    spares: config.spares,
   });
+  for (const p of state.players) {
+    if (p.role !== 'Executioner' && p.role !== 'Guardian') continue;
+    // A Mayor can clear themselves too easily to be a fair target.
+    const choices = state.players.filter((t) => ROLES[t.role].side === 'town' && t.role !== 'Mayor');
+    if (choices.length === 0) throw new Error(`The ${p.role} needs a town member to care about`);
+    p.mark = pick(state, choices).id;
+    emit(state, [p.id], { type: 'mark', player: p.id, target: p.mark });
+  }
   startNight(state);
   return state;
+}
+
+/** The list everyone sees, in a fixed order so that it hides which roles are spare. */
+export function publicRoles(config: GameConfig): Role[] {
+  return [...config.roles, ...config.spares].sort((a, b) => ALL_ROLES.indexOf(a) - ALL_ROLES.indexOf(b));
 }
 
 export function living(state: GameState): Player[] {
@@ -95,7 +122,7 @@ export function pending(state: GameState): Decision[] {
     case 'night':
       return state.players.flatMap((p): Decision[] => {
         const ability = abilityTonight(state, p);
-        if (ability === null || p.id in phase.actions) return [];
+        if (ability === null || PASSIVE.has(ability) || p.id in phase.actions) return [];
         return [{ kind: 'night', player: p.id, ability, targets: legalTargets(state, p, ability) }];
       });
     case 'discussion':
@@ -153,7 +180,10 @@ export function setWill(state: GameState, player: PlayerId, will: Statement[]): 
   const p = state.players[player];
   if (!p?.alive) throw new Error('Only living players can write a will');
   if (will.length > state.config.maxWillLength) throw new Error('That will is too long');
-  for (const s of will) checkStatement(state, player, s);
+  for (const s of will) {
+    if (s.type === 'reveal') throw new Error('A Mayor can only reveal themselves in person');
+    checkStatement(state, player, s);
+  }
   p.will = structuredClone(will);
 }
 
@@ -164,7 +194,14 @@ function checkTarget(target: PlayerId | null, legal: PlayerId[]): void {
 function say(state: GameState, player: PlayerId, statements: Statement[], during: 'discussion' | 'defense'): void {
   if (statements.length > state.config.maxStatementsPerTurn) throw new Error('Too many statements in one turn');
   for (const s of statements) checkStatement(state, player, s);
-  for (const statement of statements) emit(state, 'all', { type: 'said', day: state.day, player, statement, during });
+  const speaker = state.players[player]!;
+  for (const statement of statements) {
+    emit(state, 'all', { type: 'said', day: state.day, player, statement, during });
+    if (statement.type === 'reveal' && !speaker.revealed) {
+      speaker.revealed = true;
+      emit(state, 'all', { type: 'revealed', day: state.day, player });
+    }
+  }
 }
 
 function startNight(state: GameState): void {
@@ -177,7 +214,11 @@ function startNight(state: GameState): void {
 function endNight(state: GameState, actions: Record<PlayerId, PlayerId | null>): void {
   const deaths = resolveNight(state, actions);
   emit(state, 'all', { type: 'dayStart', day: state.day });
-  for (const [id, causes] of [...deaths].sort(([a], [b]) => a - b)) die(state, id, causes);
+  for (const [id, death] of [...deaths].sort(([a], [b]) => a - b)) die(state, id, death);
+  for (const p of living(state)) {
+    if (p.poisoned === state.day) emit(state, 'all', { type: 'ill', day: state.day, player: p.id });
+    if (p.silenced === state.day) emit(state, 'all', { type: 'silenced', day: state.day, player: p.id });
+  }
   if (finishIfWon(state)) return;
   state.trialsToday = 0;
   state.acquittedToday = [];
@@ -190,7 +231,9 @@ function turnOrder(state: GameState): PlayerId[] {
 
 function startDiscussion(state: GameState, round: number): void {
   if (state.config.discussionRounds < 1) return startNomination(state);
-  state.phase = { kind: 'discussion', round, queue: turnOrder(state) };
+  const queue = turnOrder(state).filter((id) => state.players[id]!.silenced !== state.day);
+  if (queue.length === 0) return startNomination(state);
+  state.phase = { kind: 'discussion', round, queue };
 }
 
 function startNomination(state: GameState): void {
@@ -207,12 +250,13 @@ function castNomination(
 ): void {
   phase.votes[player] = target;
   phase.queue.shift();
-  emit(state, 'all', { type: 'nominated', day: state.day, player, target });
+  emit(state, 'all', { type: 'nominated', day: state.day, player, target, weight: voteWeight(state.players[player]!) });
 
   if (target !== null) {
-    const votes = Object.values(phase.votes).filter((v) => v === target).length;
+    const votes = living(state).reduce((sum, p) => (phase.votes[p.id] === target ? sum + voteWeight(p) : sum), 0);
     if (votes >= votesNeeded(state)) {
       state.trialsToday++;
+      state.players[target]!.triedOnce = true;
       emit(state, 'all', { type: 'trial', day: state.day, accused: target, votes });
       state.phase = { kind: 'defense', accused: target };
       return;
@@ -231,8 +275,8 @@ function castNomination(
 function endTrial(state: GameState, accused: PlayerId, ballots: Record<PlayerId, Verdict>): void {
   const cast = living(state)
     .filter((p) => p.id !== accused)
-    .map((p) => ({ player: p.id, verdict: ballots[p.id]! }));
-  const count = (v: Verdict) => cast.filter((b) => b.verdict === v).length;
+    .map((p) => ({ player: p.id, verdict: ballots[p.id]!, weight: voteWeight(p) }));
+  const count = (v: Verdict) => cast.reduce((sum, b) => (b.verdict === v ? sum + b.weight : sum), 0);
   const guilty = count('guilty') > count('innocent');
   emit(state, 'all', { type: 'verdict', day: state.day, accused, ballots: cast, guilty });
 
@@ -241,7 +285,12 @@ function endTrial(state: GameState, accused: PlayerId, ballots: Record<PlayerId,
     startNomination(state);
     return;
   }
-  die(state, accused, ['execution']);
+  die(state, accused, { causes: ['execution'], willDestroyed: false });
+  for (const p of living(state)) {
+    if (p.role !== 'Executioner' || p.mark !== accused) continue;
+    p.goalMet = true;
+    emit(state, [p.id], { type: 'goalMet', day: state.day, player: p.id });
+  }
   if (state.players[accused]!.role === 'Jester') finish(state, 'jester');
   else if (!finishIfWon(state)) endDay(state);
 }
@@ -251,17 +300,11 @@ function endDay(state: GameState): void {
   else startNight(state);
 }
 
-function die(state: GameState, id: PlayerId, causes: DeathCause[]): void {
+function die(state: GameState, id: PlayerId, { causes, willDestroyed }: NightDeath): void {
   const p = state.players[id]!;
   p.alive = false;
-  emit(state, 'all', { type: 'death', day: state.day, player: id, role: p.role, causes, will: p.will });
-}
-
-function winnerNow(state: GameState): Winner | null {
-  const alive = living(state);
-  const mafia = alive.filter(isMafia).length;
-  if (mafia === 0) return alive.some((p) => ROLES[p.role].side === 'town') ? 'town' : 'draw';
-  return mafia >= alive.length - mafia ? 'mafia' : null;
+  const will = willDestroyed ? [] : p.will;
+  emit(state, 'all', { type: 'death', day: state.day, player: id, role: p.role, causes, will, willDestroyed });
 }
 
 function finishIfWon(state: GameState): boolean {
