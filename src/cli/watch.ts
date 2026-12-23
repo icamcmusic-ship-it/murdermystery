@@ -1,0 +1,90 @@
+import { parseArgs, styleText } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createRandomBot } from '../bots/random.ts';
+import { createGame, runGame } from '../engine/index.ts';
+import type { GameEvent, LoggedEvent } from '../engine/index.ts';
+import { describeEvent } from '../text/describe.ts';
+
+const USAGE = `Watch an all-bot game.
+
+  npm run watch -- [options]
+
+  --seed <n>      Replay a particular game (default: random)
+  --public        Show only what the whole town sees
+  --as <name>     Show only what one player sees
+  --delay <ms>    Pause between lines (default: 0)`;
+
+function fail(message: string): never {
+  console.error(`${message}\n\n${USAGE}`);
+  process.exit(1);
+}
+
+function wholeNumber(flag: string, text: string): number {
+  if (!/^\d{1,10}$/.test(text) || Number(text) > 0xffffffff) fail(`--${flag} needs a whole number from 0 to 4294967295`);
+  return Number(text);
+}
+
+function readArgs() {
+  try {
+    return parseArgs({
+      options: {
+        seed: { type: 'string' },
+        public: { type: 'boolean', default: false },
+        as: { type: 'string' },
+        delay: { type: 'string', default: '0' },
+        help: { type: 'boolean', default: false },
+      },
+    }).values;
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+}
+
+const args = readArgs();
+if (args.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (args.public && args.as !== undefined) fail('Use either --public or --as, not both');
+const seed = args.seed === undefined ? Math.floor(Math.random() * 2 ** 32) : wholeNumber('seed', args.seed);
+const delay = wholeNumber('delay', args.delay);
+
+const state = createGame({ seed });
+const names = state.players.map((p) => p.name);
+const viewer = args.as === undefined ? null : names.findIndex((n) => n.toLowerCase() === args.as!.toLowerCase());
+if (viewer === -1) fail(`No player called "${args.as}". Players: ${names.join(', ')}`);
+runGame(state, names.map((_, seat) => createRandomBot(seed, seat)));
+
+function visible({ to }: LoggedEvent): boolean {
+  if (to === 'all') return true;
+  if (args.public) return false;
+  return viewer === null || to.includes(viewer);
+}
+
+function print(e: GameEvent, secret: boolean): void {
+  const lines = describeEvent(e, names);
+  if (e.type === 'nightStart' || e.type === 'dayStart') {
+    console.log(styleText(['bold', e.type === 'dayStart' ? 'yellow' : 'blue'], `\n=== ${lines[0]} ===`));
+  } else if (secret) {
+    for (const line of lines) console.log(styleText('dim', `  [secret] ${line}`));
+  } else if (e.type === 'death' || e.type === 'trial') {
+    console.log();
+    for (const line of lines) console.log(styleText(e.type === 'death' ? 'red' : 'magenta', line));
+  } else if (e.type === 'voteStart') {
+    console.log(styleText('bold', `\n${lines[0]}`));
+  } else if (e.type === 'gameOver') {
+    console.log(styleText(['bold', 'green'], `\n${lines[0]}`));
+  } else {
+    for (const line of lines) console.log(line);
+  }
+}
+
+for (const entry of state.log) {
+  if (!visible(entry)) continue;
+  print(entry.event, entry.to !== 'all');
+  if (delay > 0) await sleep(delay);
+}
+
+console.log('\nWho was who:');
+for (const p of state.players) console.log(`  ${p.name.padEnd(6)} ${p.role.padEnd(13)} ${p.alive ? 'survived' : 'died'}`);
+console.log(`\nWatch this game again: npm run watch -- --seed ${seed}`);

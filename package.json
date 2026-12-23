@@ -1,0 +1,20 @@
+{
+  "name": "murdermystery",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A single-player social deduction game against rule-based bots",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "watch": "node src/cli/watch.ts",
+    "simulate": "node src/cli/simulate.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
