@@ -43,9 +43,10 @@ export function App() {
   return (
     <Start
       name={prefs.name}
+      players={prefs.players}
       canResume={loadSave() !== null}
       onStart={(setup: Setup) => {
-        updatePrefs({ ...prefs, name: setup.name });
+        updatePrefs({ ...prefs, name: setup.name, players: setup.players });
         const session = new Session(setup);
         const honestWill = ROLES[session.view().myRole].side === 'town';
         setOpened({ session, papers: { marks: {}, notes: '', honestWill, extraWill: [] }, fresh: true });
@@ -178,7 +179,7 @@ function Game({ session, papers: firstPapers, fresh, speed, onSpeed, onLeave }: 
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
           ))}
         </div>
-        {tab === 'talk' && <Talk events={play.events} names={names} />}
+        {tab === 'talk' && <Talk events={play.events} names={names} roleList={view.roleList} />}
         {tab === 'notebook' && <Notebook events={play.events} table={table} view={view} names={names} papers={papers} onPapers={updatePapers} />}
         {tab === 'will' && <WillEditor state={session.state} view={view} names={names} papers={papers} onPapers={updatePapers} />}
       </aside>

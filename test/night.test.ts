@@ -89,7 +89,7 @@ test('protecting yourself does not look like a visit', () => {
 test('a blocked self-heal is not used up', () => {
   const s = newGame();
   playNight(s, { [DOCTOR]: DOCTOR, [ESCORT]: DOCTOR });
-  assert.equal(s.players[DOCTOR]!.selfHeals, 1);
+  assert.equal(s.players[DOCTOR]!.selfHeal, true);
 });
 
 test('the Vigilante cannot shoot on night 1, then has two bullets', () => {

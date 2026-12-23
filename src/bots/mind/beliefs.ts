@@ -145,7 +145,8 @@ function addUp(
 /** The first walker weighs evidence properly. The second only half believes it, so it never gets stuck. */
 const HEATS = [1, 0.5];
 const WARM_UP = 15;
-const SWEEPS = 260;
+/** Pairs of seats to consider in total. Smaller tables get more rounds for the same work. */
+const STEPS = 32_000;
 
 /**
  * Estimates the same chances by wandering through deals: two seats at a time
@@ -159,6 +160,7 @@ function sample(
   order: PlayerId[], cards: number[], start: Float64Array[], link: (a: PlayerId, b: PlayerId) => Link | null,
 ): Float64Array[] {
   const size = cards.length;
+  const sweeps = Math.ceil(STEPS / Math.max((size * (size - 1)) / 2, 1));
   const square = size * size;
   const log = (w: number) => Math.log(Math.max(w, 1e-9));
   // `ties[(i * size + j) * square + x * size + y]` is for seat i holding card x and seat j holding y.
@@ -202,7 +204,7 @@ function sample(
     }
   };
 
-  for (let sweep = 0; sweep < WARM_UP + SWEEPS; sweep++) {
+  for (let sweep = 0; sweep < WARM_UP + sweeps; sweep++) {
     for (let w = 0; w < walkers.length; w++) {
       const walker = walkers[w]!;
       const { held, fit } = walker;
@@ -241,7 +243,7 @@ function sample(
       if (gain >= 0 || random(source) < Math.exp(gain)) [walkers[w], walkers[w - 1]] = [careful, free];
     }
   }
-  const total = SWEEPS * Math.max(size - 1, 1);
+  const total = sweeps * Math.max(size - 1, 1);
   return order.map((_, i) => counts.slice(i * size, (i + 1) * size).map((n) => n / total));
 }
 

@@ -80,7 +80,7 @@ test('the Mafia win when they equal everyone else, the Jester included', () => {
 });
 
 test('if the last Mafia and the last Town die together, it is a draw', () => {
-  const s = newGame({}, ['Vigilante', 'Jester', 'Mafioso', 'Jester']);
+  const s = newGame({}, ['Vigilante', 'Jester', 'Mafioso', 'Survivor']);
   playNight(s);
   nominate(s, null);
   playNight(s, { 0: 2, 2: 0 });
@@ -126,6 +126,8 @@ test('lies are allowed, nonsense is rejected without changing the game', () => {
 test('setups that make no sense are refused', () => {
   assert.throws(() => createGame({ seed: 1, config: { names: ['A'] } }), /one role per player/);
   assert.throws(() => newGame({}, ['Sheriff', 'Doctor']), /already decided/);
+  assert.throws(() => newGame({ spares: ['Goon'] }), /Only town roles/);
+  assert.throws(() => newGame({ spares: ['Sheriff'] }), /must be different/);
   assert.throws(() => newGame({ names: ['A', 'A', 'B'] }, ['Sheriff', 'Doctor', 'Mafioso']), /unique/);
-  assert.equal(newGame().players[VIGILANTE]!.bullets, 2);
+  assert.equal(newGame().players[VIGILANTE]!.charges, 2);
 });

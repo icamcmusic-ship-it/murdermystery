@@ -14,12 +14,18 @@ export interface Agent {
 export class Table {
   readonly state: GameState;
   readonly #agents: readonly (Agent | null)[];
-  #willsWrittenFor = 0;
+  #willsWrittenFor: number;
 
-  constructor(state: GameState, agents: readonly (Agent | null)[]) {
+  /** `willsWrittenFor` is the last night that wills were written, when carrying on with a saved game. */
+  constructor(state: GameState, agents: readonly (Agent | null)[], willsWrittenFor = 0) {
     if (agents.length !== state.players.length) throw new Error('Need exactly one agent per player');
     this.state = state;
     this.#agents = agents;
+    this.#willsWrittenFor = willsWrittenFor;
+  }
+
+  get willsWrittenFor(): number {
+    return this.#willsWrittenFor;
   }
 
   /** Plays the next bot decision. Returns false if only people are left to act, or the game is over. */

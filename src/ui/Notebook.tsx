@@ -17,6 +17,8 @@ export function Dossier({ id, table, names, mark, onMark, onClose }: {
 }) {
   const p = table.players[id]!;
   const facts: string[] = [];
+  if (p.ill) facts.push('Poisoned.');
+  if (p.silenced) facts.push('Lost their voice today.');
   if (!p.alive) facts.push(`Dead. Role: ${p.role}.`);
   else if (p.role) facts.push(`Role: ${p.role}.`);
   if (p.claims.length > 0) facts.push(`Claims to be the ${p.claims.join(', then the ')}.`);
@@ -54,6 +56,13 @@ export function Notebook({ events, table, view, names, papers, onPapers }: {
   return (
     <div className="notebook">
       <h3>Roles in play</h3>
+      {view.spareCount > 0 && (
+        <p className="muted">
+          {view.spares.length > 0
+            ? `Nobody is the ${view.spares.join(' or the ')}. Only the Mafia know that.`
+            : `${view.spareCount} of these town roles are only rumors: nobody has them.`}
+        </p>
+      )}
       <table>
         <tbody>
           {view.roleList.map((role, i) => {
@@ -62,7 +71,7 @@ export function Notebook({ events, table, view, names, papers, onPapers }: {
             const gone = holder >= 0 && !table.players[holder]!.alive;
             return (
               <tr key={i} className={gone ? 'gone' : ''}>
-                <th scope="row" className={ROLES[role].side}>{role}</th>
+                <th scope="row" className={ROLES[role].side}><details><summary>{role}</summary><p>{ROLES[role].summary}</p></details></th>
                 <td>
                   {holder >= 0 && <span>{gone ? 'was ' : ''}{shownNames[holder]}{claimants.length > 0 ? '; ' : ''}</span>}
                   {claimants.length > 0 && <span className={claimants.length > 1 || holder >= 0 ? 'contested' : ''}>claimed by {listNames(claimants, shownNames)}</span>}
@@ -123,7 +132,7 @@ export function WillEditor({ state, view, names, papers, onPapers }: {
           {papers.extraWill.length > 0 && (
             <Lines lines={papers.extraWill} names={names} onRemove={(i) => onPapers({ ...papers, extraWill: papers.extraWill.filter((_, k) => k !== i) })} />
           )}
-          <Builder state={state} view={view} names={names} selected={null} onAdd={(s) => onPapers({ ...papers, extraWill: [...papers.extraWill, s] })} />
+          <Builder forWill state={state} view={view} names={names} selected={null} onAdd={(s) => onPapers({ ...papers, extraWill: [...papers.extraWill, s] })} />
         </>
       )}
     </div>

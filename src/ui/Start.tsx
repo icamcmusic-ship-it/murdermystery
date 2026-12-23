@@ -1,20 +1,27 @@
 import { useState } from 'react';
-import { ALL_ROLES } from '../engine/index.ts';
+import { SIDE_NAME } from './words.ts';
+import { ALL_ROLES, CLASSIC_ROLES, MAX_PLAYERS, MIN_PLAYERS, ROLES } from '../engine/index.ts';
 import type { Role } from '../engine/index.ts';
 import { Help } from './Dialogs.tsx';
-import { findSeed } from './session.ts';
+import { findSetup } from './session.ts';
 import type { Setup } from './session.ts';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 
-export function Start({ name: savedName, canResume, onStart, onResume }: {
+const COUNT = ['Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
+const SIZES = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i);
+
+export function Start({ name: savedName, players: savedPlayers, canResume, onStart, onResume }: {
   name: string;
+  players: number | null;
   canResume: boolean;
   onStart(setup: Setup): void;
   onResume(): void;
 }) {
   const [name, setName] = useState(savedName);
   const [role, setRole] = useState<Role | ''>('');
+  const [players, setPlayers] = useState(savedPlayers);
+  const choices = players === null ? CLASSIC_ROLES : ALL_ROLES;
   const [peacefulStart, setPeacefulStart] = useState(true);
   const [help, setHelp] = useState(false);
 
@@ -25,21 +32,39 @@ export function Start({ name: savedName, canResume, onStart, onResume }: {
         onSubmit={(e) => {
           e.preventDefault();
           const chosen = name.trim() || 'Sam';
-          onStart({ seed: findSeed(role || null, chosen, randomSeed), name: chosen, peacefulStart });
+          onStart(findSetup({ name: chosen, players, wanted: role || null, peacefulStart }, randomSeed));
         }}
       >
         <h1>Murder Mystery</h1>
-        <p className="lead">Ten neighbors. Three killers. One of them may be you.</p>
+        <p className="lead">{COUNT[(players ?? 10) - MIN_PLAYERS]} neighbors. A few are killers. One of them may be you.</p>
         {canResume && <button type="button" className="primary wide" onClick={onResume}>Continue your game</button>}
         <label className="field">
           Your name
           <input value={name} maxLength={12} placeholder="Sam" autoComplete="given-name" onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="field">
+          The street
+          <select
+            value={players ?? 'classic'}
+            onChange={(e) => {
+              const next = e.target.value === 'classic' ? null : Number(e.target.value);
+              setPlayers(next);
+              if (next === null && role && !CLASSIC_ROLES.includes(role)) setRole('');
+            }}
+          >
+            {SIZES.map((n) => <option key={n} value={n}>{n} players, roles drawn at random</option>)}
+            <option value="classic">10 players, the classic roles</option>
+          </select>
+        </label>
+        <label className="field">
           Your role
           <select value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
             <option value="">Surprise me</option>
-            {ALL_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            {(['town', 'mafia', 'neutral'] as const).map((side) => (
+              <optgroup key={side} label={SIDE_NAME[side]}>
+                {choices.filter((r) => ROLES[r].side === side).map((r) => <option key={r} value={r}>{r}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label className="switch">

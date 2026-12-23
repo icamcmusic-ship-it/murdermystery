@@ -1,11 +1,13 @@
+import type { CSSProperties } from 'react';
 import { ROLES } from '../engine/index.ts';
 import type { PlayerId } from '../engine/index.ts';
 import { Portrait } from './Portrait.tsx';
 import { ME } from './session.ts';
 import type { Mark } from './storage.ts';
+import { votesFor } from './table.ts';
 import type { PlayerRecord, TableState } from './table.ts';
 
-const WALLS = ['#a5793f', '#4f6f70', '#666b8c', '#8b5260', '#5f7382', '#a65f45', '#76844e', '#56748f', '#94674f', '#ab9160'];
+const WALLS = ['#a5793f', '#4f6f70', '#666b8c', '#8b5260', '#5f7382', '#a65f45', '#76844e', '#56748f', '#94674f', '#ab9160', '#5d6a4f', '#9c5b45', '#7a6a8f', '#4c7a78', '#b0894a'];
 
 const ROOFS = [
   'M2 50 60 6l58 44z',
@@ -26,13 +28,14 @@ interface Props {
 }
 
 export function Street({ table, names, selected, targets, marks, onSelect }: Props) {
-  const votesFor = (id: PlayerId) => Object.values(table.votes).filter((v) => v === id).length;
+  const count = names.length;
+  const columns = { '--wide': Math.ceil(count / 2), '--narrow': count > 10 ? 5 : Math.ceil(count / 2) } as CSSProperties;
   return (
     <section className="street" aria-label="The street">
       <div className="sky-body" aria-hidden="true" />
-      <div className="houses">
+      <div className={count > 10 ? 'houses crowded' : 'houses'} style={columns}>
         {table.players.map((p, id) => {
-          const votes = votesFor(id);
+          const votes = votesFor(table, id);
           const pickable = targets?.includes(id) ?? false;
           const state = [
             'house',
@@ -54,7 +57,7 @@ export function Street({ table, names, selected, targets, marks, onSelect }: Pro
             >
               <svg viewBox="0 0 120 124" className="facade" aria-hidden="true">
                 <path d={ROOFS[(id * 2 + (id > 4 ? 1 : 0)) % ROOFS.length]} className="roof" />
-                <rect x="8" y="48" width="104" height="76" fill={WALLS[id]} />
+                <rect x="8" y="48" width="104" height="76" fill={WALLS[id % WALLS.length]} />
                 <path d="M8 48h104v5H8z" className="eave" />
                 <path d="M27 124V82a33 30 0 0 1 66 0v42z" className="pane" />
                 <Portrait name={names[id]!} x={26} y={56} size={68} />
@@ -63,6 +66,7 @@ export function Street({ table, names, selected, targets, marks, onSelect }: Pro
               </svg>
               {votes > 0 && <span className="votes">{votes}</span>}
               {marks[id] && <span className={`mark ${marks[id]}`}>{marks[id] === 'trust' ? '✓' : '!'}</span>}
+              {p.alive && (p.ill || p.silenced) && <span className="plight">{p.ill ? 'poisoned' : 'silenced'}</span>}
               <span className="plate">
                 <span className="plate-name">{id === ME ? 'You' : names[id]}</span>
                 <span className={`plate-role ${p.role ? ROLES[p.role].side : ''}`}>{label(p)}</span>
@@ -84,6 +88,8 @@ function summary(name: string, id: PlayerId, p: PlayerRecord, votes: number, mar
   return [
     id === ME ? `${name}, you` : name,
     p.alive ? '' : 'dead',
+    p.ill ? 'poisoned' : '',
+    p.silenced ? 'silenced today' : '',
     p.role ?? (p.claims.length > 0 ? `claims ${p.claims.join(', then ')}` : 'no claim yet'),
     votes > 0 ? `${votes} vote${votes === 1 ? '' : 's'}` : '',
     mark ? `you marked them: ${mark}` : '',

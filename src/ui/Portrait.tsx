@@ -63,6 +63,29 @@ const LOOKS: Record<string, Look> = {
     skin: '#b57f58', hair: '#c9b28f', coat: '#4d6b5c',
     front: <path d="M19 28c-2-17 28-17 26 0-2-5-5-6-8-6-5 1-13 1-18 6z" fill="#c9b28f" />,
   },
+  Theo: {
+    skin: '#d8a47f', hair: '#2a2320', coat: '#3f4a5c',
+    front: <><path d="M20 24c0-11 24-11 24 0-7-2-17-2-24 0z" fill="#2a2320" /><path d="M23 36c5-2 13-2 18 0-3 1-6 1-9 .5-3 .5-6 .5-9-.5z" fill="#2a2320" /></>,
+  },
+  Juno: {
+    skin: '#7d4e35', hair: '#2b1a16', coat: '#c0803a',
+    back: <><path d="M17 26c0-16 30-16 30 0v4H17z" fill="#2b1a16" /><path d="M18 28l-4 20 7-3zM46 28l4 20-7-3z" fill="#2b1a16" /></>,
+    front: <><path d="M20 26c2-10 22-10 24 0-7-4-17-4-24 0z" fill="#2b1a16" /><path d="M18 20c8-6 20-6 28 0l-1 4c-8-5-18-5-26 0z" fill="#b5483a" /></>,
+  },
+  Silas: {
+    skin: '#eccbb0', hair: '#b9b4a8', coat: '#51405c',
+    front: <><path d="M20 23c1-10 23-10 24 0-3-3-6-4-12-4s-9 1-12 4z" fill="#b9b4a8" /><path d="M28 41c0 12 8 12 8 0-2 1-6 1-8 0z" fill="#b9b4a8" /><circle cx="37" cy="31" r="4.200" fill="none" stroke="#c9a14a" strokeWidth="1.500" /><path d="M40 34l3 12" stroke="#c9a14a" strokeWidth=".9" /></>,
+  },
+  Edith: {
+    skin: '#e9c4ab', hair: '#cfcac0', coat: '#5f7f86',
+    back: <><circle cx="32" cy="10" r="6" fill="#cfcac0" /><path d="M18 27c0-16 28-16 28 0v4H18z" fill="#cfcac0" /></>,
+    front: <><path d="M20 26c1-9 23-9 24 0-7-5-17-5-24 0z" fill="#dedad1" /><path d="M24 48c5 4 11 4 16 0" stroke="#f1ead9" strokeWidth="2.500" fill="none" strokeDasharray="1.500 2" strokeLinecap="round" /></>,
+  },
+  Basil: {
+    skin: '#c58f6a', hair: '#8a4b22', coat: '#7c8a4a',
+    back: <g fill="#8a4b22"><circle cx="21" cy="19" r="6" /><circle cx="29" cy="14" r="6.500" /><circle cx="38" cy="15" r="6.500" /><circle cx="44" cy="21" r="5.500" /></g>,
+    front: <><path d="M21 24c4-5 18-5 22 0-7-2-15-2-22 0z" fill="#8a4b22" /><g fill="none" stroke={INK} strokeWidth="1.300"><rect x="23" y="28" width="7.500" height="6" rx="1" /><rect x="33.500" y="28" width="7.500" height="6" rx="1" /><path d="M30.500 31h3" /></g></>,
+  },
 };
 
 /** A flat, cut-paper bust. Decorative: the name always appears next to it. */

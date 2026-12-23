@@ -42,7 +42,7 @@ test('the Sheriff trusts a suspicious result, allowing for a frame', () => {
   playNight(s, { [SHERIFF]: MAFIOSO });
   // Prior 2 in 9 for the Mafioso or Framer, against 6 in 9 for someone framed 1 time in 7.
   const expected = (2 / 9) / (2 / 9 + 6 / 9 / 7);
-  assert.ok(Math.abs(beliefs(s, SHERIFF).mafia[MAFIOSO]! - expected) < 0.01);
+  assert.ok(Math.abs(beliefs(s, SHERIFF).team.mafia[MAFIOSO]! - expected) < 0.01);
 });
 
 test('with the Framer dead, a suspicious result is proof', () => {
@@ -50,7 +50,7 @@ test('with the Framer dead, a suspicious result is proof', () => {
   playNight(s);
   execute(s, FRAMER);
   playNight(s, { [SHERIFF]: MAFIOSO });
-  assert.equal(beliefs(s, SHERIFF).mafia[MAFIOSO], 1);
+  assert.equal(beliefs(s, SHERIFF).team.mafia[MAFIOSO], 1);
 });
 
 test('a clean result leaves only the Godfather and non-Mafia', () => {
@@ -83,22 +83,24 @@ test('two players claiming one role are both doubted, and the role holder knows 
   playNight(s);
   discuss(s, { [SHERIFF]: [{ type: 'claim', role: 'Sheriff' }], [MAFIOSO]: [{ type: 'claim', role: 'Sheriff' }] });
   const outsider = beliefs(s, DOCTOR);
-  assert.ok(outsider.town[MAFIOSO]! < 0.6 && outsider.town[SHERIFF]! < 0.6);
-  assert.ok(outsider.town[INVESTIGATOR]! > outsider.town[MAFIOSO]!);
-  assert.ok(beliefs(s, SHERIFF).town[MAFIOSO]! < 0.2);
+  assert.ok(outsider.team.town[MAFIOSO]! < 0.6 && outsider.team.town[SHERIFF]! < 0.6);
+  assert.ok(outsider.team.town[INVESTIGATOR]! > outsider.team.town[MAFIOSO]!);
+  assert.ok(beliefs(s, SHERIFF).team.town[MAFIOSO]! < 0.2);
 });
 
 test('claiming a role that has already been revealed is a giveaway', () => {
   const s = newGame();
   playNight(s, { [MAFIOSO]: DOCTOR });
   discuss(s, { [FRAMER]: [{ type: 'claim', role: 'Doctor' }] });
-  assert.ok(beliefs(s, LOOKOUT).town[FRAMER]! < 0.15);
+  assert.ok(beliefs(s, LOOKOUT).team.town[FRAMER]! < 0.15);
 });
 
 test('the Sheriff hints first, then reveals the result before the vote', () => {
   const s = newGame();
   playNight(s, { [SHERIFF]: MAFIOSO });
-  assert.deepEqual(words(s, SHERIFF, 1), [{ type: 'accuse', target: MAFIOSO, reason: 'result' }]);
+  const hint = words(s, SHERIFF, 1);
+  assert.ok(hint.some((x) => x.type === 'accuse' && x.target === MAFIOSO && x.reason === 'result'));
+  assert.ok(!hint.some((x) => x.type === 'claim' || x.type === 'report'));
   const reveal = words(s, SHERIFF, 2);
   assert.deepEqual(reveal[0], { type: 'claim', role: 'Sheriff' });
   assert.ok(reveal.some((x) => x.type === 'report' && x.target === MAFIOSO));
@@ -148,7 +150,7 @@ test('a likely Jester is spared', () => {
   execute(s, FRAMER);
   playNight(s);
   discuss(s, { [JESTER]: [{ type: 'claim', role: 'Jester' }] });
-  assert.ok(beliefs(s, SHERIFF).jester[JESTER]! > 0.5);
+  assert.ok(beliefs(s, SHERIFF).team.jester[JESTER]! > 0.5);
   nominate(s, JESTER);
   submit(s, JESTER, { kind: 'defend', statements: [] });
   const r = bot(SHERIFF).decide(viewFor(s, SHERIFF), pending(s).find((d) => d.player === SHERIFF)!);
@@ -192,12 +194,12 @@ test('spamming contradictions cannot crash a town bot', () => {
   }
 });
 
-test('a smart town clearly beats a random one', () => {
+test('against random opponents, a smart town clearly beats a random one', () => {
   const townWins = (town: 'smart' | 'random') => {
     let wins = 0;
     for (let seed = 0; seed < 80; seed++) {
       const s = createGame({ seed });
-      if (runGame(s, createBots(seed, 10, { town })) === 'town') wins++;
+      if (runGame(s, createBots(seed, 10, { town, evil: 'random' })) === 'town') wins++;
     }
     return wins;
   };

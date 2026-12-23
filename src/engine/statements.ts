@@ -4,6 +4,12 @@ import type { Finding, GameState, Mood, PlayerId, Question, Reason, ReportingRol
 /** Roles whose reports are about themselves: they learn things, or act, without choosing a player. */
 export const REPORTS_ON_SELF: ReadonlySet<ReportingRole> = new Set(['Spy', 'Veteran']);
 
+/** Town roles with something to report. The others have no night action, or prove themselves by day. */
+export const REPORTING_ROLES: readonly ReportingRole[] = [
+  'Sheriff', 'Investigator', 'Lookout', 'Tracker', 'Detective', 'Gunsmith', 'Psychic', 'Spy',
+  'Doctor', 'Bodyguard', 'Jailer', 'Locksmith', 'Escort', 'Vigilante', 'Veteran',
+];
+
 export const ACCUSE_REASONS: readonly Reason[] = ['hunch', 'voting', 'quiet', 'contradiction', 'cover', 'pushy', 'result'];
 export const DEFEND_REASONS: readonly Reason[] = ['hunch', 'story', 'helpful', 'voting', 'result'];
 export const QUESTIONS: readonly Question[] = ['role', 'lastNight', 'suspect', 'vote', 'whyMe'];
