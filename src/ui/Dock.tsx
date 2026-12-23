@@ -1,10 +1,12 @@
 import type { Decision, PlayerId, PlayerView, Response } from '../engine/index.ts';
-import { votesNeededFor } from '../engine/index.ts';
+import { ROLES, votesNeededFor } from '../engine/index.ts';
+import { listNames } from '../text/describe.ts';
 import { Composer } from './Composer.tsx';
 import { ME } from './session.ts';
 import type { Session } from './session.ts';
 import type { TableState } from './table.ts';
 import { NIGHT, momentHint } from './words.ts';
+import { votesFor } from './table.ts';
 
 interface Props {
   session: Session;
@@ -44,18 +46,27 @@ export function Dock(props: Props) {
   switch (decision.kind) {
     case 'night': {
       const { prompt, verb } = NIGHT[decision.ability];
-      const target = selected !== null && decision.targets.includes(selected) ? selected : null;
+      // Some abilities have only one possible target, so there is nothing to choose.
+      const only = decision.targets.length === 1 && ['alert', 'vest', 'ward'].includes(decision.ability) ? decision.targets[0]! : null;
+      const canBurn = decision.ability === 'douse' && decision.targets.includes(ME);
+      const chosen = selected !== null && decision.targets.includes(selected) && !(canBurn && selected === ME) ? selected : null;
+      const target = only ?? chosen;
       const overruled = view.myRole === 'Mafioso' && view.players.some((p) => p.alive && p.role === 'Godfather');
       return (
         <div className="dock">
           <h2>{prompt}</h2>
           {overruled && <p className="muted">If the Godfather names someone else, you follow the order.</p>}
-          {decision.ability === 'shoot' && <p className="muted">Bullets left: {view.bullets}</p>}
+          {view.charges !== null && ROLES[view.myRole].ability === decision.ability && (
+            <p className="muted">{decision.ability === 'shoot' ? 'Bullets' : 'Uses'} left: {view.charges}</p>
+          )}
+          {view.doused.length > 0 && <p className="muted">Soaked in oil: {listNames(view.doused, names)}.</p>}
+          {decision.ability === 'protect' && !view.selfHeal && <p className="muted">You have already used your chance to protect yourself.</p>}
           <div className="row">
             <button type="button" className="primary" disabled={target === null} onClick={() => onRespond({ kind: 'night', target })}>
-              {target === null ? 'Choose a house' : `${verb} ${name(target)}`}
+              {target === null ? 'Choose a house' : target === ME && only !== null ? verb : `${verb} ${name(target)}`}
             </button>
-            <button type="button" onClick={() => onRespond({ kind: 'night', target: null })}>Stay home</button>
+            {canBurn && <button type="button" className="danger" onClick={() => onRespond({ kind: 'night', target: ME })}>Light the match</button>}
+            <button type="button" onClick={() => onRespond({ kind: 'night', target: null })}>{only !== null ? 'Not tonight' : 'Stay home'}</button>
           </div>
         </div>
       );
@@ -113,7 +124,5 @@ export function Dock(props: Props) {
 }
 
 function tally(table: TableState): { id: PlayerId; votes: number }[] {
-  const counts = new Map<PlayerId, number>();
-  for (const v of Object.values(table.votes)) if (v !== null) counts.set(v, (counts.get(v) ?? 0) + 1);
-  return [...counts].map(([id, votes]) => ({ id, votes })).sort((a, b) => b.votes - a.votes);
+  return table.players.map((_, id) => ({ id, votes: votesFor(table, id) })).filter((x) => x.votes > 0).sort((a, b) => b.votes - a.votes);
 }

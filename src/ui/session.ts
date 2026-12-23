@@ -1,7 +1,7 @@
 import { createBots } from '../bots/index.ts';
-import type { Thought } from '../bots/thinking.ts';
-import { DEFAULT_CONFIG, Table, createGame, pending, setWill, submit, viewFor } from '../engine/index.ts';
-import type { Decision, GameState, PlayerView, Response, Role, Statement } from '../engine/index.ts';
+import type { Bot, SavedMind } from '../bots/index.ts';
+import { CLASSIC_ROLES, NAMES, Table, createGame, mixedTable, pending, setWill, submit, viewFor } from '../engine/index.ts';
+import type { Decision, GameConfig, GameState, PlayerId, PlayerView, Response, Role, Statement } from '../engine/index.ts';
 
 /** The person always sits here. Turn order is shuffled daily, so the seat gives nothing away. */
 export const ME = 0;
@@ -9,19 +9,34 @@ export const ME = 0;
 export interface Setup {
   seed: number;
   name: string;
+  /** Seats at the table, or null for the classic ten with their fixed roles. */
+  players: number | null;
+  /** A role the cast must include, because the player asked for it. */
+  wanted: Role | null;
   /** Whether the Mafia skip night 1, so nobody dies before their first day. */
   peacefulStart: boolean;
 }
 
-/** Something the player did, and how many decisions had been made by then. */
-type Input = { step: number } & ({ response: Response } | { will: Statement[] });
+/** What a bot was thinking, for the replay at the end. */
+export interface Musing {
+  player: PlayerId;
+  why: string;
+}
 
-/** Games are deterministic, so the setup and the player's own inputs rebuild everything. */
 export interface SavedGame {
-  version: 1;
+  version: 2;
   setup: Setup;
-  inputs: Input[];
-  steps: number;
+  state: GameState;
+  minds: (SavedMind | null)[];
+  musings: [number, Musing[]][];
+  willsWrittenFor: number;
+}
+
+function configFor({ seed, name, players, wanted, peacefulStart }: Setup): Partial<GameConfig> {
+  const cast = players === null ? { roles: [...CLASSIC_ROLES], spares: [] } : mixedTable(players, seed, wanted);
+  const others = NAMES.filter((n) => n.toLowerCase() !== name.toLowerCase());
+  const names = [name, ...others].slice(0, cast.roles.length);
+  return { names, roles: cast.roles, spares: cast.spares, firstKillNight: peacefulStart ? 2 : 1 };
 }
 
 /** One game with a person in it. Knows nothing about the screen. */
@@ -29,42 +44,33 @@ export class Session {
   readonly setup: Setup;
   readonly state: GameState;
   /** What each bot was thinking, filed under the log position it led to. For the replay only. */
-  readonly thoughts = new Map<number, Thought[]>();
+  readonly musings: Map<number, Musing[]>;
+  readonly #bots: Bot[];
   readonly #table: Table;
-  readonly #inputs: Input[] = [];
-  #steps = 0;
 
-  constructor(setup: Setup) {
+  constructor(setup: Setup, saved?: SavedGame) {
     this.setup = setup;
-    const others = DEFAULT_CONFIG.names.filter((n) => n.toLowerCase() !== setup.name.toLowerCase());
-    const names = [setup.name, ...others].slice(0, DEFAULT_CONFIG.names.length);
-    this.state = createGame({ seed: setup.seed, config: { names, firstKillNight: setup.peacefulStart ? 2 : 1 } });
-    const bots = createBots(setup.seed, names.length, {
-      onThought: (t) => {
+    this.state = saved ? structuredClone(saved.state) : createGame({ seed: setup.seed, config: configFor(setup) });
+    this.musings = new Map(saved?.musings);
+    this.#bots = createBots(setup.seed, this.state.players.length, {
+      onThought: ({ player, why }) => {
         const at = this.state.log.length;
-        this.thoughts.set(at, [...(this.thoughts.get(at) ?? []), t]);
+        this.musings.set(at, [...(this.musings.get(at) ?? []), { player, why }]);
       },
     });
-    this.#table = new Table(this.state, bots.map((bot, seat) => (seat === ME ? null : bot)));
+    saved?.minds.forEach((mind, seat) => mind && this.#bots[seat]!.recall(mind));
+    this.#table = new Table(this.state, this.#bots.map((bot, seat) => (seat === ME ? null : bot)), saved?.willsWrittenFor);
   }
 
   static load(saved: SavedGame): Session {
-    const session = new Session(saved.setup);
-    const inputs = [...saved.inputs];
-    for (;;) {
-      while (inputs[0]?.step === session.#steps) {
-        const input = inputs.shift()!;
-        if ('will' in input) session.writeWill(input.will);
-        else session.respond(input.response);
-      }
-      if (session.#steps >= saved.steps || !session.advance()) break;
-    }
-    if (inputs.length > 0) throw new Error('This saved game does not match this version of the rules');
-    return session;
+    return new Session(saved.setup, saved);
   }
 
   save(): SavedGame {
-    return structuredClone({ version: 1, setup: this.setup, inputs: this.#inputs, steps: this.#steps });
+    return structuredClone({
+      version: 2, setup: this.setup, state: this.state, minds: this.#bots.map((b) => b.memory()), musings: [...this.musings],
+      willsWrittenFor: this.#table.willsWrittenFor,
+    });
   }
 
   view(): PlayerView {
@@ -81,27 +87,23 @@ export class Session {
 
   /** Lets one bot act. Returns false if everyone is waiting for the player, or the game is over. */
   advance(): boolean {
-    if (!this.#table.advance()) return false;
-    this.#steps++;
-    return true;
+    return this.#table.advance();
   }
 
   respond(response: Response): void {
     submit(this.state, ME, response);
-    this.#inputs.push({ step: this.#steps, response: structuredClone(response) });
-    this.#steps++;
   }
 
   writeWill(will: Statement[]): void {
     setWill(this.state, ME, will);
-    this.#inputs.push({ step: this.#steps, will: structuredClone(will) });
   }
 }
 
-/** A random seed, or one that deals the player a role they asked for. */
-export function findSeed(role: Role | null, name: string, randomSeed: () => number): number {
+/** Settles on a random seed, or one that deals the player the role they asked for. */
+export function findSetup(wish: Omit<Setup, 'seed'>, randomSeed: () => number): Setup {
   for (;;) {
-    const seed = randomSeed();
-    if (role === null || new Session({ seed, name, peacefulStart: true }).state.players[ME]!.role === role) return seed;
+    const setup = { ...wish, seed: randomSeed() };
+    if (wish.wanted === null) return setup;
+    if (createGame({ seed: setup.seed, config: configFor(setup) }).players[ME]!.role === wish.wanted) return setup;
   }
 }

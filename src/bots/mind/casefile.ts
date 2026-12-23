@@ -1,4 +1,4 @@
-import { KILLER_ORDER } from '../../engine/index.ts';
+import { KILLER_ORDER, ROLES } from '../../engine/index.ts';
 import type { DeathCause, Finding, PlayerId, PlayerView, Role, Statement, Verdict } from '../../engine/index.ts';
 
 export interface Report {
@@ -34,6 +34,14 @@ export interface CaseFile {
   myReports: Report[];
   savedNights: Set<number>;
   blockedNights: Set<number>;
+  /** Roles a Consigliere has uncovered. */
+  uncovered: Map<PlayerId, Role>;
+  /** What a teammate saw while scouting: houses and their visitors. */
+  scouted: { night: number; target: PlayerId; visitors: PlayerId[] }[];
+  /** Players that the Mafia poisoned or silenced, so they can't be Mafia. */
+  harmed: Set<PlayerId>;
+  /** My target or ward, who is certainly with the town. */
+  mark: PlayerId | null;
 }
 
 export function readCase(view: PlayerView): CaseFile {
@@ -46,6 +54,10 @@ export function readCase(view: PlayerView): CaseFile {
     myReports: [],
     savedNights: new Set(),
     blockedNights: new Set(),
+    uncovered: new Map(),
+    scouted: [],
+    harmed: new Set(),
+    mark: null,
   };
   for (const e of view.events) {
     switch (e.type) {
@@ -61,6 +73,17 @@ export function readCase(view: PlayerView): CaseFile {
         break;
       case 'result':
         file.myReports.push({ night: e.night, target: e.target, finding: e.finding });
+        break;
+      case 'mafiaAction':
+        if (e.role) file.uncovered.set(e.target, e.role);
+        if (e.visitors) file.scouted.push({ night: e.night, target: e.target, visitors: e.visitors });
+        break;
+      case 'ill':
+      case 'silenced':
+        file.harmed.add(e.player);
+        break;
+      case 'mark':
+        file.mark = e.target;
         break;
       case 'wasSaved':
         file.savedNights.add(e.night);
@@ -96,8 +119,20 @@ function hear(t: Testimony, s: Statement): void {
       t.accused.add(s.target);
       if (s.reason === 'result') t.accusedOnResult.add(s.target);
       break;
+    case 'doubt':
+    case 'urge':
+      t.accused.add(s.target);
+      break;
+    case 'link':
+      t.accused.add(s.target);
+      t.accused.add(s.other);
+      break;
     case 'defend':
+    case 'believe':
       t.defended.add(s.target);
+      break;
+    case 'reveal':
+      claim('Mayor');
       break;
   }
 }
@@ -141,6 +176,17 @@ export function killerRoleOn(file: CaseFile, night: number, view: PlayerView): R
 export function frameChance(file: CaseFile, night: number, view: PlayerView): number {
   if (!view.roleList.includes('Framer') || !roleAliveOn(file, 'Framer', night)) return 0;
   if (killerRoleOn(file, night, view) === 'Framer') return 0;
-  const targets = view.players.filter((p) => !diedBefore(file, p.id, night)).length - 3;
+  const targets = view.players.filter((p) => !diedBefore(file, p.id, night)).length - mafiaAliveOn(file, night, view);
   return 1 / Math.max(targets, 2);
+}
+
+/** The chance that one particular Mafia member had the Lawyer's help that night. */
+export function coverChance(file: CaseFile, night: number, view: PlayerView): number {
+  if (!view.roleList.includes('Lawyer') || !roleAliveOn(file, 'Lawyer', night)) return 0;
+  if (killerRoleOn(file, night, view) === 'Lawyer') return 0;
+  return 1 / Math.max(mafiaAliveOn(file, night, view), 1);
+}
+
+function mafiaAliveOn(file: CaseFile, night: number, view: PlayerView): number {
+  return view.roleList.filter((r) => ROLES[r].side === 'mafia' && roleAliveOn(file, r, night)).length;
 }

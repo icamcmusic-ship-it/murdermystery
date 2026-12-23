@@ -2,7 +2,7 @@ import { parseArgs, styleText } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createBots } from '../bots/index.ts';
 import type { Thought } from '../bots/thinking.ts';
-import { createGame, runGame } from '../engine/index.ts';
+import { MAX_PLAYERS, MIN_PLAYERS, createGame, mixedTable, runGame } from '../engine/index.ts';
 import type { GameEvent, LoggedEvent } from '../engine/index.ts';
 import { describeEvent } from '../text/describe.ts';
 
@@ -13,8 +13,10 @@ const USAGE = `Watch an all-bot game.
   --seed <n>      Replay a particular game (default: random)
   --public        Show only what the whole town sees
   --as <name>     Show only what one player sees
-  --thoughts      Show what the town bots are thinking (with --as, only that bot)
+  --thoughts      Show what the bots are thinking (with --as, only that bot)
   --town <kind>   smart or random (default: smart)
+  --players <n>   deal a mixed cast to 7-15 players (default: the classic ten)
+  --evil <kind>   smart or random, for the Mafia and the Jester (default: smart)
   --delay <ms>    Pause between lines (default: 0)`;
 
 function fail(message: string): never {
@@ -36,6 +38,8 @@ function readArgs() {
         as: { type: 'string' },
         thoughts: { type: 'boolean', default: false },
         town: { type: 'string', default: 'smart' },
+        evil: { type: 'string', default: 'smart' },
+        players: { type: 'string' },
         delay: { type: 'string', default: '0' },
         help: { type: 'boolean', default: false },
       },
@@ -52,16 +56,20 @@ if (args.help) {
 }
 if (args.public && args.as !== undefined) fail('Use either --public or --as, not both');
 if (args.town !== 'smart' && args.town !== 'random') fail('--town must be smart or random');
+if (args.evil !== 'smart' && args.evil !== 'random') fail('--evil must be smart or random');
 const seed = args.seed === undefined ? Math.floor(Math.random() * 2 ** 32) : wholeNumber('seed', args.seed);
 const delay = wholeNumber('delay', args.delay);
 
-const state = createGame({ seed });
+const players = args.players === undefined ? null : wholeNumber('players', args.players);
+if (players !== null && (players < MIN_PLAYERS || players > MAX_PLAYERS)) fail(`--players must be from ${MIN_PLAYERS} to ${MAX_PLAYERS}`);
+const state = createGame({ seed, config: players === null ? {} : mixedTable(players, seed) });
 const names = state.players.map((p) => p.name);
 const viewer = args.as === undefined ? null : names.findIndex((n) => n.toLowerCase() === args.as!.toLowerCase());
 if (viewer === -1) fail(`No player called "${args.as}". Players: ${names.join(', ')}`);
 const thoughts = new Map<number, Thought[]>();
 runGame(state, createBots(seed, names.length, {
   town: args.town,
+  evil: args.evil,
   onThought(t) {
     // File each thought just before the event it led to.
     const at = state.log.length;
@@ -110,4 +118,4 @@ for (const [i, entry] of state.log.entries()) {
 
 console.log('\nWho was who:');
 for (const p of state.players) console.log(`  ${p.name.padEnd(6)} ${p.role.padEnd(13)} ${p.alive ? 'survived' : 'died'}`);
-console.log(`\nWatch this game again: npm run watch -- --seed ${seed}`);
+console.log(`\nWatch this game again: npm run watch -- --seed ${seed}${players === null ? '' : ` --players ${players}`}`);

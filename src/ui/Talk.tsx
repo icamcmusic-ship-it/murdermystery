@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { GameEvent, PlayerId, Statement } from '../engine/index.ts';
-import { describeStatement, listNames } from '../text/describe.ts';
+import { rolesWithClue } from '../engine/index.ts';
+import type { GameEvent, PlayerId, Role, Statement } from '../engine/index.ts';
+import { CAUSE, describeMafiaAction, describeStatement, listNames } from '../text/describe.ts';
+import { sayInVoice } from '../text/voice.ts';
 import { Portrait } from './Portrait.tsx';
 import { ME } from './session.ts';
-import { CAUSE } from './words.ts';
 
 type Said = Extract<GameEvent, { type: 'said' }>;
 type Vote = Extract<GameEvent, { type: 'nominated' }>;
@@ -27,10 +28,15 @@ function group(events: readonly GameEvent[]): Block[] {
 }
 
 function isAboutMe(s: Statement): boolean {
-  return 'target' in s && s.target === ME;
+  return ('target' in s && s.target === ME) || (s.type === 'link' && s.other === ME);
 }
 
-export function Talk({ events, names }: { events: readonly GameEvent[]; names: readonly string[] }) {
+/** Explains an Investigator's clue in terms of the roles in this game. */
+function clueNote(s: Statement | Extract<GameEvent, { type: 'result' }>, roleList: readonly Role[]): string {
+  return 'finding' in s && s.finding.by === 'Investigator' ? ` (${rolesWithClue(s.finding.clue, roleList).join(', ')})` : '';
+}
+
+export function Talk({ events, names, roleList }: { events: readonly GameEvent[]; names: readonly string[]; roleList: readonly Role[] }) {
   const box = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   useEffect(() => {
@@ -59,15 +65,15 @@ export function Talk({ events, names }: { events: readonly GameEvent[]; names: r
       }}
     >
       {group(events).map((b) => {
-        if ('said' in b) return <Speech key={b.key} lines={b.said} names={names} />;
+        if ('said' in b) return <Speech key={b.key} salt={b.key} lines={b.said} names={names} roleList={roleList} />;
         if ('votes' in b) return <Votes key={b.key} votes={b.votes} names={names} />;
-        return <Notice key={b.key} event={b.event} names={names} />;
+        return <Notice key={b.key} event={b.event} names={names} roleList={roleList} />;
       })}
     </div>
   );
 }
 
-function Speech({ lines, names }: { lines: Said[]; names: readonly string[] }) {
+function Speech({ lines, names, salt, roleList }: { lines: Said[]; names: readonly string[]; salt: number; roleList: readonly Role[] }) {
   const { player, during } = lines[0]!;
   return (
     <div className={`speech ${player === ME ? 'mine' : ''}`}>
@@ -76,7 +82,8 @@ function Speech({ lines, names }: { lines: Said[]; names: readonly string[] }) {
         <div className="who">{player === ME ? 'You' : names[player]}{during === 'defense' && ', on trial'}</div>
         {lines.map((l, i) => (
           <p key={i} className={isAboutMe(l.statement) && player !== ME ? 'line to-me' : 'line'}>
-            {describeStatement(l.statement, names, player)}
+            {player === ME ? describeStatement(l.statement, names, player) : sayInVoice(l.statement, names, player, salt + i)}
+            {clueNote(l.statement, roleList)}
           </p>
         ))}
       </div>
@@ -90,14 +97,14 @@ function Votes({ votes, names }: { votes: Vote[]; names: readonly string[] }) {
     <ul className="vote-list">
       {votes.map((v, i) => (
         <li key={i} className={v.target === null ? 'pass' : v.target === ME ? 'to-me' : ''}>
-          {v.target === null ? `${name(v.player)}: no vote` : <>{name(v.player)} → <b>{name(v.target)}</b></>}
+          {v.target === null ? `${name(v.player)}: no vote` : <>{name(v.player)} → <b>{name(v.target)}</b>{v.weight > 1 && ` ×${v.weight}`}</>}
         </li>
       ))}
     </ul>
   );
 }
 
-function Notice({ event: e, names }: { event: GameEvent; names: readonly string[] }): ReactNode {
+function Notice({ event: e, names, roleList }: { event: GameEvent; names: readonly string[]; roleList: readonly Role[] }): ReactNode {
   const name = (id: PlayerId) => (id === ME ? 'You' : names[id]!);
   const was = (id: PlayerId) => (id === ME ? 'were' : 'was');
   switch (e.type) {
@@ -108,24 +115,39 @@ function Notice({ event: e, names }: { event: GameEvent; names: readonly string[
     case 'voteStart':
       return <p className="aside">{e.pass === 1 ? 'The town votes on who to put on trial.' : 'No majority, so the vote goes around once more.'}</p>;
     case 'result':
-      return <Secret>{describeStatement({ ...e, type: 'report' }, names, ME)}</Secret>;
+      return <Secret>{describeStatement({ ...e, type: 'report' }, names, ME)}{clueNote(e, roleList)}</Secret>;
     case 'wasBlocked':
-      return <Secret>Someone kept you busy on night {e.night}, so you got nothing done.</Secret>;
+      return <Secret>Someone stopped you on night {e.night}, so you got nothing done.</Secret>;
     case 'wasSaved':
-      return <Secret>You were attacked on night {e.night}, but a Doctor saved you.</Secret>;
+      return <Secret>You were attacked on night {e.night}, but you survived.</Secret>;
     case 'mafiaAction':
-      return <Secret>{name(e.player)} {e.ability === 'kill' ? 'attacked' : 'framed'} {name(e.target)} on night {e.night}.</Secret>;
+      return <Secret>{describeMafiaAction(e, names.with(ME, 'you'))}</Secret>;
     case 'mafiaTeam':
-      return <Secret>Your team: {listNames(e.members.filter((m) => m.player !== ME).map((m) => m.player), names)}.</Secret>;
+      return (
+        <Secret>
+          Your team: {listNames(e.members.filter((m) => m.player !== ME).map((m) => m.player), names)}.
+          {e.spares.length > 0 && ` Nobody here is the ${e.spares.join(' or the ')}, so those are safe to claim.`}
+        </Secret>
+      );
+    case 'mark':
+      return <Secret>Your eyes are on {name(e.target)}.</Secret>;
+    case 'goalMet':
+      return <Secret>Your target is dead. You have won, whatever happens next.</Secret>;
+    case 'ill':
+      return <p className="aside strong">{name(e.player)} {e.player === ME ? 'have' : 'has'} been poisoned. Without a Doctor, tonight is the end.</p>;
+    case 'silenced':
+      return <p className="aside strong">{name(e.player)} woke without a voice, and can't join today's discussion.</p>;
+    case 'revealed':
+      return <p className="aside strong">{name(e.player)} {e.player === ME ? 'are' : 'is'} the Mayor, beyond doubt. Their vote now counts three times.</p>;
     case 'death':
       return (
         <article className="obituary">
           <h4>{name(e.player)} {was(e.player)} {e.causes.map((c) => CAUSE[c]).join(' and ')}</h4>
           <p>Role: <b>{e.role}</b></p>
-          {e.will.length === 0 ? <p>They left no will.</p> : (
+          {e.will.length === 0 ? <p>{e.willDestroyed ? 'Their will was burned.' : 'They left no will.'}</p> : (
             <blockquote>
               <span className="label">Last will</span>
-              {e.will.map((s, i) => <p key={i}>{describeStatement(s, names, e.player)}</p>)}
+              {e.will.map((s, i) => <p key={i}>{describeStatement(s, names, e.player)}{clueNote(s, roleList)}</p>)}
             </blockquote>
           )}
         </article>

@@ -24,6 +24,8 @@ const PREFS = 'murdermystery.prefs';
 export interface Prefs {
   name: string;
   speed: Speed;
+  /** Seats, or null for the classic ten. */
+  players: number | null;
 }
 
 // Storage can be missing or full (private browsing, for one). The game must still run.
@@ -45,7 +47,11 @@ function write(key: string, value: unknown): void {
   }
 }
 
-export const loadSave = () => read<SaveFile>(SAVE);
+/** Null if there is no saved game, or it was saved under older rules and can't be continued. */
+export function loadSave(): SaveFile | null {
+  const file = read<SaveFile>(SAVE);
+  return file?.game?.version === 2 ? file : null;
+}
 export const storeSave = (file: SaveFile | null) => write(SAVE, file);
-export const loadPrefs = (): Prefs => ({ name: '', speed: 'normal', ...read<Partial<Prefs>>(PREFS) });
+export const loadPrefs = (): Prefs => ({ name: '', speed: 'normal', players: 12, ...read<Partial<Prefs>>(PREFS) });
 export const storePrefs = (prefs: Prefs) => write(PREFS, prefs);

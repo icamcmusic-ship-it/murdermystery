@@ -9,7 +9,7 @@ const PACE: Record<Speed, number> = { slow: 1.6, normal: 1, fast: 0.35 };
 function readingTime(e: GameEvent | undefined): number {
   switch (e?.type) {
     case 'said':
-      return e.statement.type === 'report' ? 1900 : 1400;
+      return e.statement.type === 'report' ? 1900 : e.statement.type === 'react' || e.statement.type === 'ask' ? 1100 : 1400;
     case 'nominated':
       return 450;
     case 'death':
@@ -20,6 +20,10 @@ function readingTime(e: GameEvent | undefined): number {
     case 'wasBlocked':
     case 'wasSaved':
     case 'trial':
+    case 'ill':
+    case 'silenced':
+    case 'revealed':
+    case 'goalMet':
       return 1500;
     case 'nightStart':
       return 1600;

@@ -6,7 +6,11 @@ export type Moment = 'night' | 'day' | 'vote' | 'trial' | 'over';
 
 export interface PlayerRecord {
   alive: boolean;
-  /** Known only once they die, or if they are me or a teammate. */
+  /** Poisoned, and still alive. */
+  ill: boolean;
+  /** Has lost their voice today. */
+  silenced: boolean;
+  /** Known only once they die, or if they are me, a teammate, or a revealed Mayor. */
   role: Role | null;
   claims: Role[];
   reports: { night: number; target: PlayerId; finding: Finding }[];
@@ -34,7 +38,7 @@ export function tableAfter(events: readonly GameEvent[], playerCount: number): T
   const t: TableState = {
     moment: 'night', day: 1, votes: {}, accused: null, speaker: null, winner: null,
     players: Array.from({ length: playerCount }, () => ({
-      alive: true, role: null, claims: [], reports: [], accusedBy: new Set(), verdicts: [],
+      alive: true, ill: false, silenced: false, role: null, claims: [], reports: [], accusedBy: new Set(), verdicts: [],
     })),
   };
   for (const e of events) {
@@ -48,9 +52,20 @@ export function tableAfter(events: readonly GameEvent[], playerCount: number): T
         break;
       case 'nightStart':
         Object.assign(t, { moment: 'night', day: e.night, votes: {}, accused: null });
+        for (const p of t.players) p.silenced = false;
         break;
       case 'dayStart':
         t.moment = 'day';
+        for (const p of t.players) p.ill = false;
+        break;
+      case 'ill':
+        t.players[e.player]!.ill = true;
+        break;
+      case 'silenced':
+        t.players[e.player]!.silenced = true;
+        break;
+      case 'revealed':
+        t.players[e.player]!.role = 'Mayor';
         break;
       case 'voteStart':
         t.moment = 'vote';
@@ -69,7 +84,7 @@ export function tableAfter(events: readonly GameEvent[], playerCount: number): T
         for (const b of e.ballots) t.players[b.player]!.verdicts.push({ accused: e.accused, verdict: b.verdict });
         break;
       case 'death':
-        Object.assign(t.players[e.player]!, { alive: false, role: e.role });
+        Object.assign(t.players[e.player]!, { alive: false, ill: false, role: e.role });
         for (const s of e.will) note(t, e.player, s);
         break;
       case 'said':
@@ -84,6 +99,11 @@ export function tableAfter(events: readonly GameEvent[], playerCount: number): T
   return t;
 }
 
+/** Votes for a player in the current ballot. A Mayor who has shown the seal counts three times. */
+export function votesFor(t: TableState, id: PlayerId): number {
+  return Object.entries(t.votes).reduce((sum, [by, v]) => (v === id ? sum + (t.players[Number(by)]!.role === 'Mayor' && t.players[Number(by)]!.claims.includes('Mayor') ? 3 : 1) : sum), 0);
+}
+
 function note(t: TableState, speaker: PlayerId, s: Statement): void {
   const me = t.players[speaker]!;
   const claim = (role: Role) => {
@@ -91,7 +111,9 @@ function note(t: TableState, speaker: PlayerId, s: Statement): void {
   };
   if (s.type === 'claim') claim(s.role);
   if (s.type === 'counter') claim(s.role);
-  if (s.type === 'accuse' || s.type === 'counter') t.players[s.target]!.accusedBy.add(speaker);
+  if (s.type === 'reveal') claim('Mayor');
+  if (s.type === 'accuse' || s.type === 'counter' || s.type === 'urge' || s.type === 'doubt' || s.type === 'link') t.players[s.target]!.accusedBy.add(speaker);
+  if (s.type === 'link') t.players[s.other]!.accusedBy.add(speaker);
   if (s.type === 'report') {
     claim(s.finding.by);
     const same = (r: PlayerRecord['reports'][number]) =>

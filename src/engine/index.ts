@@ -1,8 +1,10 @@
 export * from './game.ts';
-export { KILLER_ORDER } from './night.ts';
+export { voteWeight, victors } from './outcome.ts';
+export * from './setup.ts';
 export * from './rng.ts';
 export * from './roles.ts';
 export * from './run.ts';
 export * from './statements.ts';
 export * from './types.ts';
 export * from './view.ts';
+export { VISION_ACCURACY } from './night.ts';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRandomBot } from '../src/bots/random.ts';
-import { ROLES, createGame, pending, runGame, submit, viewFor } from '../src/engine/index.ts';
+import { ROLES, createGame, mixedTable, pending, runGame, submit, viewFor } from '../src/engine/index.ts';
 import type { Agent, GameState, PlayerView, Role } from '../src/engine/index.ts';
 import { describeEvent } from '../src/text/describe.ts';
 import { DEAL, ESCORT, GODFATHER, JESTER, LOOKOUT, SHERIFF, newGame, nominate, playNight } from './helpers.ts';
@@ -42,20 +42,21 @@ test('views never leak in full games', () => {
     const iAmMafia = ROLES[view.myRole].side === 'mafia';
     for (const p of view.players) {
       const teammate = iAmMafia && ROLES[state.players[p.id]!.role].side === 'mafia';
-      const known = !p.alive || p.id === view.me || teammate;
+      const known = !p.alive || p.id === view.me || teammate || state.players[p.id]!.revealed;
       assert.equal(p.role, known ? state.players[p.id]!.role : null);
     }
+    if (!iAmMafia) assert.deepEqual(view.spares, []);
     for (const e of view.events) {
       assert.notEqual(e.type, 'nightAction');
       if (e.type === 'mafiaTeam' || e.type === 'mafiaAction') assert.ok(iAmMafia);
-      if (e.type === 'yourRole' || e.type === 'result' || e.type === 'wasBlocked' || e.type === 'wasSaved') {
+      if (e.type === 'mark' || e.type === 'goalMet' || e.type === 'yourRole' || e.type === 'result' || e.type === 'wasBlocked' || e.type === 'wasSaved') {
         assert.equal(e.player, view.me);
       }
     }
     assert.deepEqual(Object.keys(view).filter((k) => ['seed', 'rng', 'log', 'config'].includes(k)), []);
   };
-  for (let seed = 0; seed < 30; seed++) {
-    const state = createGame({ seed });
+  for (let seed = 0; seed < 60; seed++) {
+    const state = createGame({ seed, config: seed < 20 ? {} : mixedTable(7 + (seed % 9), seed) });
     const watched = bots(state, seed).map((bot): Agent => ({
       ...bot,
       decide(view, decision) {
@@ -98,9 +99,9 @@ test('a game saved as JSON carries on exactly as before', () => {
   assert.deepEqual(loaded, s);
 });
 
-test('500 random games all finish properly, and every event can be described', () => {
-  for (let seed = 0; seed < 500; seed++) {
-    const s = createGame({ seed });
+test('random games of every size finish properly, and every event can be described', () => {
+  for (let seed = 0; seed < 600; seed++) {
+    const s = createGame({ seed, config: seed < 150 ? {} : mixedTable(7 + (seed % 9), seed) });
     const names = s.players.map((p) => p.name);
     runGame(s, bots(s, seed));
     assert.equal(s.log.at(-1)!.event.type, 'gameOver');
